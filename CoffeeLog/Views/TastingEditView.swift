@@ -59,10 +59,6 @@ struct TastingEditView: View {
         String(format: "%d:%02d", brewSeconds / 60, brewSeconds % 60)
     }
 
-    private func matchesRoaster(_ note: String) -> Bool {
-        coffee.roasterNotes.contains { $0.caseInsensitiveCompare(note) == .orderedSame }
-    }
-
     var body: some View {
         NavigationStack {
             Form {
@@ -78,20 +74,11 @@ struct TastingEditView: View {
                     VoiceNotesInput(description: $tastingDescription, notes: $flavorNotes)
                     if !coffee.roasterNotes.isEmpty {
                         if revealRoasterNotes {
-                            VStack(alignment: .leading, spacing: 8) {
-                                let matches = flavorNotes.filter(matchesRoaster).count
-                                Text("Roaster's notes · \(matches) of \(coffee.roasterNotes.count) matched")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                FlowLayout(spacing: 6) {
-                                    ForEach(coffee.roasterNotes, id: \.self) { note in
-                                        NoteChip(
-                                            note: note,
-                                            isMatched: flavorNotes.contains { $0.caseInsensitiveCompare(note) == .orderedSame }
-                                        )
-                                    }
-                                }
-                            }
+                            RoasterComparison(matches: NoteMatcher.match(
+                                producerNotes: coffee.roasterNotes,
+                                yourNotes: flavorNotes,
+                                description: tastingDescription
+                            ))
                             .padding(.vertical, 4)
                         } else {
                             Button("Compare with roaster's notes", systemImage: "eye") {
@@ -168,7 +155,7 @@ struct TastingEditView: View {
         target.date = date
         target.rating = rating
         target.wouldBuyAgain = wouldBuyAgain
-        target.flavorNotes = flavorNotes
+        target.flavorNotes = NoteText.normalize(flavorNotes)
         target.tastingDescription = tastingDescription.trimmingCharacters(in: .whitespacesAndNewlines)
         target.comments = comments.trimmingCharacters(in: .whitespacesAndNewlines)
         target.acidity = acidity

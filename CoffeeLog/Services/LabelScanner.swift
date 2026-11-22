@@ -182,7 +182,7 @@ enum LabelScanner {
     /// Uses the flavor wheel's spelling when a note matches it, drops duplicates.
     private static func notes(from raw: [String]) -> [String] {
         var result: [String] = []
-        for note in raw {
+        for note in raw.flatMap({ NoteText.split($0) }) {
             let trimmed = clean(note)
             guard !trimmed.isEmpty, trimmed.count <= 30 else { continue }
             let canonical = FlavorWheel.canonical(trimmed)

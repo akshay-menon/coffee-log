@@ -107,9 +107,10 @@ struct NotePickerView: View {
     }
 
     private func addCustom() {
-        let note = trimmedCustom
-        guard !note.isEmpty else { return }
-        if !isSelected(note) { selection.append(note) }
+        // "Strawberry, pecan" adds two notes.
+        for note in NoteText.split(trimmedCustom) where !isSelected(note) {
+            selection.append(note)
+        }
         customNote = ""
     }
 }

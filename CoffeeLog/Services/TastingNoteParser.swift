@@ -114,7 +114,7 @@ enum TastingNoteParser {
 
     private static func clean(_ notes: [String]) -> [String] {
         var result: [String] = []
-        for note in notes {
+        for note in notes.flatMap({ NoteText.split($0) }) {
             let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
             guard !trimmed.isEmpty, trimmed.count <= 30 else { continue }
             let canonical = FlavorWheel.canonical(trimmed)

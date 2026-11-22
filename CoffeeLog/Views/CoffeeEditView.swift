@@ -219,7 +219,7 @@ struct CoffeeEditView: View {
         target.process = process
         target.roastLevel = roastLevel
         target.roastDate = hasRoastDate ? roastDate : nil
-        target.roasterNotes = roasterNotes
+        target.roasterNotes = NoteText.normalize(roasterNotes)
         target.photoData = photoData
         dismiss()
     }

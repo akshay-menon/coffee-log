@@ -2,6 +2,8 @@ import SwiftData
 import SwiftUI
 
 struct ContentView: View {
+    @Environment(\.modelContext) private var context
+
     var body: some View {
         TabView {
             Tab("Coffees", systemImage: "bag") {
@@ -11,6 +13,7 @@ struct ContentView: View {
                 TastingHistoryView()
             }
         }
+        .task { NoteText.cleanUpSavedNotes(in: context) }
     }
 }
 

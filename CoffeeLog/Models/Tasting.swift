@@ -33,11 +33,22 @@ final class Tasting {
         self.date = date
     }
 
-    /// True when the note also appears in the roaster's notes for this coffee.
-    func matchesRoaster(_ note: String) -> Bool {
-        guard let roasterNotes = coffee?.roasterNotes else { return false }
-        return roasterNotes.contains { $0.caseInsensitiveCompare(note) == .orderedSame }
+    /// How each of the roaster's notes lines up with this cup's notes and description.
+    var roasterMatches: [NoteMatch] {
+        NoteMatcher.match(
+            producerNotes: coffee?.roasterNotes ?? [],
+            yourNotes: flavorNotes,
+            description: tastingDescription
+        )
     }
 
-    var matchedNotes: [String] { flavorNotes.filter(matchesRoaster) }
+    /// Whether one of your notes matched a roaster's note exactly, closely, or not at all.
+    func matchLevel(forYourNote note: String) -> NoteMatchLevel {
+        let matches = roasterMatches.filter { $0.yourNote == note }
+        if matches.contains(where: { $0.level == .exact }) { return .exact }
+        if matches.contains(where: { $0.level == .close }) { return .close }
+        return .none
+    }
+
+    var hasRoasterMatches: Bool { roasterMatches.contains { $0.level != .none } }
 }

@@ -70,7 +70,7 @@ struct TastingRow: View {
                     .foregroundStyle(.secondary)
             }
             if !tasting.flavorNotes.isEmpty {
-                NoteChips(notes: tasting.flavorNotes, isMatched: tasting.matchesRoaster)
+                NoteChips(notes: tasting.flavorNotes) { tasting.matchLevel(forYourNote: $0) }
             }
             if !tasting.comments.isEmpty {
                 Text(tasting.comments)

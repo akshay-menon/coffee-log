@@ -36,6 +36,9 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
   The flavor-wheel picker is the secondary way to add or adjust notes. The raw description is kept.
   Recipe pre-fills from the last cup of the same coffee.
 - "Compare with roaster" reveal on the tasting form; matched notes highlighted in cup rows.
+  Matches are exact (same note) or close (same flavor family: another note in that family, or
+  family words like "berry-like" anywhere in the description), with a line explaining each close match.
+- Notes are always one flavor each: "Strawberry, Pecan, Toffee" is split wherever notes come in.
 - Cups tab: every tasting, newest first.
 
 ## v2 — Learning (next)

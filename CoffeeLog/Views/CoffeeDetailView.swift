@@ -77,8 +77,8 @@ struct CoffeeDetailView: View {
             } header: {
                 Text("Cups")
             } footer: {
-                if coffee.sortedTastings.contains(where: { !$0.matchedNotes.isEmpty }) {
-                    Text("Outlined notes match the roaster's notes.")
+                if coffee.sortedTastings.contains(where: { $0.hasRoasterMatches }) {
+                    Text("✓ outlined notes match the roaster's exactly; ≈ dashed ones are in the same flavor family.")
                 }
             }
         }
