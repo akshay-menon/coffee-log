@@ -22,7 +22,9 @@ Personal iOS app for logging coffees and learning tasting notes. Product spec: `
   to `BasicLabelParser` (rules: "Key: value" lines, country list, note lines, dates, largest text = name).
   The iOS Simulator reports the model as available but has no model assets, so the Foundation Models
   path only works on a real device with Apple Intelligence on; the simulator exercises the fallback.
-- `CoffeeLog/Services/SpeechRecorder` — live speech-to-text (Speech + AVAudioEngine). Audio tap and
+- `CoffeeLog/Services/SpeechRecorder` — live speech-to-text (Speech + AVAudioEngine). Recognition ends
+  itself after pauses; the recorder commits the text so far and starts a new segment (one engine,
+  requests swapped via `RecognitionRequestBox`), and keeps the screen awake while recording. Audio tap and
   recognition callbacks run off the main thread, so they're set up in `nonisolated static` helpers;
   keep it that way under MainActor default isolation. Microphone input deadlocks CoreAudio in this
   Mac's iOS Simulator ("RPC timeout"), so test voice on a real device; the typed path tests parsing.

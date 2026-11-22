@@ -76,10 +76,6 @@ struct TastingEditView: View {
 
                 Section {
                     VoiceNotesInput(description: $tastingDescription, notes: $flavorNotes)
-                    NotesField(
-                        title: flavorNotes.isEmpty ? "Pick from the flavor wheel" : "Your notes",
-                        notes: $flavorNotes
-                    )
                     if !coffee.roasterNotes.isEmpty {
                         if revealRoasterNotes {
                             VStack(alignment: .leading, spacing: 8) {
