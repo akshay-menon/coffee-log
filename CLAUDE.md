@@ -1,0 +1,34 @@
+# Coffee Log
+
+Personal iOS app for logging coffees and learning tasting notes. Product spec: `docs/SPEC.md`.
+
+## Stack
+
+- SwiftUI + SwiftData, iOS 26+, iPhone only. No third-party dependencies.
+- Swift 5 language mode with Approachable Concurrency and MainActor default isolation
+  (the Xcode 26+ new-project defaults).
+- `CoffeeLog.xcodeproj` uses file-system synchronized groups: any file added under
+  `CoffeeLog/` is compiled automatically. Do not hand-edit `project.pbxproj` to add files.
+
+## Layout
+
+- `CoffeeLog/Models` — SwiftData `@Model` types and enums. Every stored property has a
+  default and relationships are optional, to keep iCloud/CloudKit sync possible later.
+  Enums are stored as raw strings with computed accessors.
+- `CoffeeLog/Views` — screens. Edit forms copy model values into `@State` and write back on Save.
+- `CoffeeLog/Components` — small reusable views (chips, flow layout, rating, note picker).
+- `CoffeeLog/Preview Content` — in-memory sample data for `#Preview`s.
+
+## Build & run
+
+```bash
+xcodebuild -project CoffeeLog.xcodeproj -scheme CoffeeLog -destination 'generic/platform=iOS Simulator' build
+```
+
+In the Claude desktop app, prefer the iOS Simulator build/launch tools so the app shows in the live panel.
+
+## Conventions
+
+- Keep it lightweight: no networking, no accounts.
+- Prefer system components (Form, List, LabeledContent, ContentUnavailableView).
+- Add a `#Preview` using `SampleData.container` for each new screen.
