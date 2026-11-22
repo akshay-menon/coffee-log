@@ -26,6 +26,10 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
 ## v1 — Logging (current)
 
 - Coffees tab: list of bags, add/edit/delete, detail page with roaster notes and cups.
+- Scan the bag: take or choose a photo of the bag and the form fills in from the label.
+  All on-device: Vision reads the text, Apple Intelligence (Foundation Models) structures it.
+  Without Apple Intelligence (or if it fails) a rule-based parser fills what it can.
+  Only empty text fields are filled, so scanning never overwrites what you typed.
 - Log a cup from a coffee: rating, flavor notes (wheel picker), sensory scores, recipe, comments.
   Recipe pre-fills from the last cup of the same coffee.
 - "Compare with roaster" reveal on the tasting form; matched notes highlighted in cup rows.
@@ -63,5 +67,6 @@ layer stays shared.
 ## Later / maybe
 
 - iCloud sync (models already use defaults + optional relationships to stay CloudKit-compatible).
-- Scan the bag label to pre-fill a Coffee.
+- Cloud vision model (e.g. Claude) for label scanning if on-device accuracy isn't good enough
+  on real bags — would add networking and an API key.
 - Home screen widget: "what am I drinking now".

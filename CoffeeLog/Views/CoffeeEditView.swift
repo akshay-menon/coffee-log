@@ -23,6 +23,9 @@ struct CoffeeEditView: View {
     @State private var roasterNotes: [String]
     @State private var photoData: Data?
     @State private var photoItem: PhotosPickerItem?
+    @State private var showingCamera = false
+    @State private var isScanning = false
+    @State private var scanMessage: String?
 
     init(coffee: Coffee?) {
         self.coffee = coffee
@@ -50,17 +53,38 @@ struct CoffeeEditView: View {
                 Section {
                     HStack(spacing: 16) {
                         CoffeeThumbnail(data: photoData, size: 72)
-                        PhotosPicker(selection: $photoItem, matching: .images) {
-                            Text(photoData == nil ? "Add photo of the bag" : "Change photo")
-                        }
-                        if photoData != nil {
-                            Spacer()
-                            Button("Remove", role: .destructive) {
-                                photoData = nil
-                                photoItem = nil
+                            .overlay {
+                                if isScanning {
+                                    ProgressView()
+                                        .frame(width: 72, height: 72)
+                                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                                }
                             }
-                            .buttonStyle(.borderless)
+                        VStack(alignment: .leading, spacing: 10) {
+                            if CameraPicker.isAvailable {
+                                Button("Take photo of bag", systemImage: "camera") { showingCamera = true }
+                            }
+                            PhotosPicker(selection: $photoItem, matching: .images) {
+                                Label(photoData == nil ? "Choose photo" : "Choose another", systemImage: "photo.on.rectangle")
+                            }
+                            if photoData != nil && !isScanning {
+                                Button("Remove photo", systemImage: "trash", role: .destructive) {
+                                    photoData = nil
+                                    photoItem = nil
+                                    scanMessage = nil
+                                }
+                            }
                         }
+                        .buttonStyle(.borderless)
+                        .disabled(isScanning)
+                    }
+                } footer: {
+                    if isScanning {
+                        Text("Reading the label…")
+                    } else if let scanMessage {
+                        Text(scanMessage)
+                    } else if photoData == nil {
+                        Text("Photograph the bag and the details below are filled in from its label.")
                     }
                 }
 
@@ -109,12 +133,78 @@ struct CoffeeEditView: View {
             .onChange(of: photoItem) { _, item in
                 guard let item else { return }
                 Task {
-                    if let data = try? await item.loadTransferable(type: Data.self) {
-                        photoData = Self.downscaled(data)
+                    if let data = try? await item.loadTransferable(type: Data.self),
+                       let image = UIImage(data: data) {
+                        useImage(image)
                     }
                 }
             }
+            .fullScreenCover(isPresented: $showingCamera) {
+                CameraPicker { image in useImage(image) }
+                    .ignoresSafeArea()
+            }
         }
+    }
+
+    /// Stores a small copy of the photo, then reads the label to fill in the form.
+    private func useImage(_ image: UIImage) {
+        photoData = image.resized(maxSide: 1200).jpegData(compressionQuality: 0.8)
+        let scanImage = image.resized(maxSide: 2400)
+        scanMessage = nil
+        isScanning = true
+        Task {
+            defer { isScanning = false }
+            do {
+                let result = try await LabelScanner.scan(scanImage)
+                var message = apply(result.label)
+                if !result.usedAppleIntelligence {
+                    message += " Used basic label reading without Apple Intelligence."
+                    if let reason = result.fallbackReason { message += " \(reason)" }
+                }
+                withAnimation { scanMessage = message }
+            } catch {
+                scanMessage = error.localizedDescription
+            }
+        }
+    }
+
+    /// Fills empty fields from the scanned label. Never overwrites text you've already typed.
+    private func apply(_ label: ScannedLabel) -> String {
+        var filled = 0
+        func fill(_ field: inout String, with value: String) {
+            guard field.trimmingCharacters(in: .whitespaces).isEmpty, !value.isEmpty else { return }
+            field = value
+            filled += 1
+        }
+        fill(&name, with: label.name)
+        fill(&roaster, with: label.roaster)
+        fill(&origin, with: label.origin)
+        fill(&region, with: label.region)
+        fill(&producer, with: label.producer)
+        fill(&variety, with: label.variety)
+        if let value = label.process {
+            process = value
+            filled += 1
+        }
+        if let value = label.roastLevel {
+            roastLevel = value
+            filled += 1
+        }
+        if let value = label.roastDate {
+            roastDate = value
+            hasRoastDate = true
+            filled += 1
+        }
+        let newNotes = label.tastingNotes.filter { note in
+            !roasterNotes.contains { $0.caseInsensitiveCompare(note) == .orderedSame }
+        }
+        if !newNotes.isEmpty {
+            roasterNotes.append(contentsOf: newNotes)
+            filled += 1
+        }
+        return filled == 0
+            ? "Couldn't find coffee details on that label. Fill them in below."
+            : "Filled in \(filled) \(filled == 1 ? "detail" : "details") from the label. Check them before saving."
     }
 
     private func save() {
@@ -132,18 +222,6 @@ struct CoffeeEditView: View {
         target.roasterNotes = roasterNotes
         target.photoData = photoData
         dismiss()
-    }
-
-    /// Keep stored photos small: longest side 1200 px, JPEG.
-    private static func downscaled(_ data: Data) -> Data? {
-        guard let image = UIImage(data: data) else { return nil }
-        let maxSide: CGFloat = 1200
-        let scale = min(1, maxSide / max(image.size.width, image.size.height))
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        let resized = UIGraphicsImageRenderer(size: size).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        return resized.jpegData(compressionQuality: 0.8)
     }
 }
 

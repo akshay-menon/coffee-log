@@ -54,6 +54,18 @@ enum FlavorWheel {
         }
     }
 
+    /// The wheel's spelling of a note if it's on the wheel ("BROWN SUGAR" → "Brown sugar"),
+    /// otherwise the note with its first letter capitalized.
+    static func canonical(_ note: String) -> String {
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        for category in categories {
+            if let match = category.notes.first(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+                return match
+            }
+        }
+        return trimmed.prefix(1).uppercased() + trimmed.dropFirst()
+    }
+
     /// Custom notes that aren't on the wheel get a neutral color.
     static func color(for note: String) -> Color {
         category(for: note)?.color ?? .secondary

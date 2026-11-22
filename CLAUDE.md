@@ -16,7 +16,12 @@ Personal iOS app for logging coffees and learning tasting notes. Product spec: `
   default and relationships are optional, to keep iCloud/CloudKit sync possible later.
   Enums are stored as raw strings with computed accessors.
 - `CoffeeLog/Views` — screens. Edit forms copy model values into `@State` and write back on Save.
-- `CoffeeLog/Components` — small reusable views (chips, flow layout, rating, note picker).
+- `CoffeeLog/Components` — small reusable views (chips, flow layout, rating, note picker, camera).
+- `CoffeeLog/Services` — bag-label scanning. `LabelScanner` runs Vision text recognition, then
+  Apple's on-device Foundation Models with a `@Generable` struct; on any model error it falls back
+  to `BasicLabelParser` (rules: "Key: value" lines, country list, note lines, dates, largest text = name).
+  The iOS Simulator reports the model as available but has no model assets, so the Foundation Models
+  path only works on a real device with Apple Intelligence on; the simulator exercises the fallback.
 - `CoffeeLog/Preview Content` — in-memory sample data for `#Preview`s.
 
 ## Build & run
