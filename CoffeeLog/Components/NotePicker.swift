@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// A form row that shows the chosen notes and opens the flavor-wheel picker.
 struct NotesField: View {
@@ -17,12 +18,12 @@ struct NotesField: View {
                     Spacer()
                     Image(systemName: "chevron.right")
                         .font(.caption.bold())
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color(.tertiaryLabel))
                 }
                 if notes.isEmpty {
                     Text("Tap to choose notes")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color(.secondaryLabel))
                 } else {
                     NoteChips(notes: notes)
                 }

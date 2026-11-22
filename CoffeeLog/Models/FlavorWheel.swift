@@ -4,6 +4,8 @@ struct FlavorCategory: Identifiable {
     let name: String
     let color: Color
     let notes: [String]
+    /// Light fills (yellow, mint) need dark text when the chip is selected.
+    var usesDarkText = false
 
     var id: String { name }
 }
@@ -16,7 +18,7 @@ enum FlavorWheel {
         ]),
         FlavorCategory(name: "Citrus", color: .yellow, notes: [
             "Lemon", "Lime", "Orange", "Grapefruit", "Mandarin", "Bergamot",
-        ]),
+        ], usesDarkText: true),
         FlavorCategory(name: "Stone & tropical fruit", color: .orange, notes: [
             "Peach", "Apricot", "Cherry", "Plum", "Mango", "Pineapple", "Passion fruit", "Papaya",
         ]),
@@ -40,7 +42,7 @@ enum FlavorWheel {
         ]),
         FlavorCategory(name: "Fermented & winey", color: .mint, notes: [
             "Winey", "Rum", "Whiskey", "Fermented", "Overripe fruit", "Kombucha",
-        ]),
+        ], usesDarkText: true),
         FlavorCategory(name: "Green & savory", color: .green, notes: [
             "Herbal", "Grassy", "Cucumber", "Tomato", "Olive oil", "Earthy",
         ]),

@@ -8,6 +8,7 @@ struct NoteChip: View {
 
     var body: some View {
         let color = FlavorWheel.color(for: note)
+        let selectedText = FlavorWheel.category(for: note)?.usesDarkText == true ? Color.black : Color.white
         HStack(spacing: 4) {
             if isMatched {
                 Image(systemName: "checkmark")
@@ -19,7 +20,7 @@ struct NoteChip: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(isSelected ? color : color.opacity(0.15), in: Capsule())
-        .foregroundStyle(isSelected ? Color.white : Color.primary)
+        .foregroundStyle(isSelected ? selectedText : Color.primary)
         .overlay {
             if isMatched {
                 Capsule().strokeBorder(color, lineWidth: 1.5)
