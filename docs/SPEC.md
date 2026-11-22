@@ -38,6 +38,28 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
 - Insights: which notes I reliably detect, which I miss, by origin/process (Swift Charts).
 - Per-note learning cards: what "stone fruit" or "black tea" tastes like and how to practice it.
 
+## Future direction: wine (and other drinks)
+
+Noted 2026-11-22. I may expand this beyond coffee to **wine**, with the same two goals:
+log what I drink, and get better at identifying tasting notes. Not being built yet, but
+design decisions should avoid locking the app into coffee-only.
+
+What carries over directly: the bag/bottle → many tastings split, rating, "would buy again",
+picking my notes then comparing with the producer's notes, the note picker UI, and learning insights.
+
+What differs for wine:
+- **Item details**: producer, wine name, grape(s)/blend, region/appellation, vintage, colour/style
+  (red, white, rosé, sparkling, orange, fortified), ABV, price — instead of roaster/process/roast level.
+- **Preparation**: serving temperature, decant time, glass — instead of the AeroPress recipe.
+- **Structure scores**: acidity, tannin, body, sweetness, alcohol, finish length (WSET-style)
+  — partly overlaps the coffee profile (acidity, sweetness, body).
+- **Vocabulary**: a separate aroma wheel (primary fruit/floral/herbal, secondary oak/yeast,
+  tertiary earth/leather/nut) instead of the coffee flavor wheel.
+
+Likely shape when we get there: a `beverage` type on the item, beverage-specific detail and
+prep fields, and one flavor vocabulary per beverage. The tasting/notes/comparison/insights
+layer stays shared.
+
 ## Later / maybe
 
 - iCloud sync (models already use defaults + optional relationships to stay CloudKit-compatible).

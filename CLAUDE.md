@@ -27,6 +27,17 @@ xcodebuild -project CoffeeLog.xcodeproj -scheme CoffeeLog -destination 'generic/
 
 In the Claude desktop app, prefer the iOS Simulator build/launch tools so the app shows in the live panel.
 
+## Future direction: wine
+
+The app may expand from coffee to wine (see "Future direction" in `docs/SPEC.md`). Don't build
+for it yet, but when adding features:
+- Keep the learning layer (note picking, roaster/producer comparison, insights) independent of
+  coffee-specific fields, so it can work across drinks.
+- Don't hard-code `FlavorWheel` into new logic; treat it as one vocabulary that a wine aroma wheel
+  could sit beside.
+- Keep the AeroPress recipe separate from the tasting itself, since wine has different preparation fields.
+- Prefer neutral wording in new shared code ("producer's notes", "item") where it costs nothing.
+
 ## Conventions
 
 - Keep it lightweight: no networking, no accounts.
