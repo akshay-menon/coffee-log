@@ -12,6 +12,21 @@ struct CoffeeDetailView: View {
 
     var body: some View {
         List {
+            Section {
+                Button {
+                    loggingCup = true
+                } label: {
+                    Label("Log a cup", systemImage: "plus")
+                        .labelStyle(.titleAndIcon)
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
+
             if let data = coffee.photoData, let image = UIImage(data: data) {
                 Section {
                     Image(uiImage: image)
@@ -46,7 +61,10 @@ struct CoffeeDetailView: View {
             }
 
             Section {
-                Button("Log a cup", systemImage: "plus.circle.fill") { loggingCup = true }
+                if coffee.sortedTastings.isEmpty {
+                    Text("No cups yet.")
+                        .foregroundStyle(.secondary)
+                }
                 ForEach(coffee.sortedTastings) { tasting in
                     Button {
                         editingTasting = tasting
