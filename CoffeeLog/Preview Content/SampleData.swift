@@ -16,7 +16,52 @@ enum SampleData {
         return (try? container.mainContext.fetch(descriptor).first) ?? Coffee(name: "Sample")
     }
 
+    /// Debug builds only: launch with `-seedSampleData` to add the samples to the real store
+    /// (handy for checking screens like Insights in the Simulator).
+    static func seedIfRequested(into context: ModelContext) {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-seedSampleData") else { return }
+        insertSamples(into: context)
+        #endif
+    }
+
     private static func insertSamples(into context: ModelContext) {
+        // Coffee, cups as (days ago, rating, notes).
+        let extras: [(Coffee, [(Int, Int, [String])])] = [
+            (makeCoffee("Kiamabara AA", "Northside", "Kenya", .washed, ["Blackcurrant", "Grapefruit", "Brown sugar"]), [
+                (3, 5, ["Blackcurrant", "Grapefruit", "Black tea"]),
+                (5, 5, ["Blackberry", "Lemon", "Brown sugar"]),
+            ]),
+            (makeCoffee("Finca El Injerto", "Northside", "Guatemala", .washed, ["Milk chocolate", "Orange", "Toffee"]), [
+                (8, 3, ["Milk chocolate", "Toffee"]),
+            ]),
+            (makeCoffee("Halo Beriti", "Local Roastery", "Ethiopia", .washed, ["Jasmine", "Bergamot", "Peach"]), [
+                (12, 5, ["Jasmine", "Peach", "Lemon"]),
+                (13, 4, ["Bergamot", "Honey", "Peach"]),
+            ]),
+        ]
+        for (coffee, cups) in extras {
+            context.insert(coffee)
+            for (daysAgo, rating, notes) in cups {
+                let cup = Tasting(date: .now.addingTimeInterval(-86_400 * Double(daysAgo)))
+                context.insert(cup)
+                cup.coffee = coffee
+                cup.rating = rating
+                cup.flavorNotes = notes
+            }
+        }
+
+        insertBasicSamples(into: context)
+    }
+
+    private static func makeCoffee(_ name: String, _ roaster: String, _ origin: String, _ process: ProcessMethod, _ notes: [String]) -> Coffee {
+        let coffee = Coffee(name: name, roaster: roaster, origin: origin)
+        coffee.process = process
+        coffee.roasterNotes = notes
+        return coffee
+    }
+
+    private static func insertBasicSamples(into context: ModelContext) {
         let ethiopia = Coffee(name: "Guji Hambela", roaster: "Local Roastery", origin: "Ethiopia")
         ethiopia.region = "Guji"
         ethiopia.variety = "Heirloom"

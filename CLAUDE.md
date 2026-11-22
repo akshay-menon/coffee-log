@@ -33,7 +33,11 @@ Personal iOS app for logging coffees and learning tasting notes. Product spec: `
   Mac's iOS Simulator ("RPC timeout"), so test voice on a real device; the typed path tests parsing.
 - `TastingNoteParser` turns a description into notes: Foundation Models first, keyword/synonym
   matching with negation handling ("not smoky") as fallback.
-- `CoffeeLog/Preview Content` — in-memory sample data for `#Preview`s.
+- `CoffeeLog/Services/NoteMatcher` — exact / close (same flavor family) matching of roaster notes;
+  `TasteInsights` — aggregates for the Insights tab (top coffees, families, favorite notes, origins).
+- `CoffeeLog/Preview Content` — in-memory sample data for `#Preview`s. In Debug builds, launching with
+  `-seedSampleData` (e.g. `xcrun simctl launch <udid> com.akshaymenon.CoffeeLog -seedSampleData`)
+  adds the samples to the real store, useful for checking Insights in the Simulator.
 
 ## Build & run
 

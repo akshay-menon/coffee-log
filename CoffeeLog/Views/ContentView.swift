@@ -12,8 +12,14 @@ struct ContentView: View {
             Tab("Cups", systemImage: "cup.and.saucer") {
                 TastingHistoryView()
             }
+            Tab("Insights", systemImage: "chart.bar.xaxis") {
+                InsightsView()
+            }
         }
-        .task { NoteText.cleanUpSavedNotes(in: context) }
+        .task {
+            SampleData.seedIfRequested(into: context)
+            NoteText.cleanUpSavedNotes(in: context)
+        }
     }
 }
 

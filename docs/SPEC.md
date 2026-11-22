@@ -40,6 +40,8 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
   family words like "berry-like" anywhere in the description), with a line explaining each close match.
 - Notes are always one flavor each: "Strawberry, Pecan, Toffee" is split wherever notes come in.
 - Cups tab: every tasting, newest first.
+- Insights tab (Swift Charts): totals, top coffees, flavor families you notice (with your average
+  rating for cups containing them), notes in your 4★+ cups, and average rating by origin.
 
 ## v2 — Learning (next)
 
