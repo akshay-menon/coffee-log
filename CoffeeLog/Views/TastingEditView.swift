@@ -13,6 +13,7 @@ struct TastingEditView: View {
     @State private var rating: Int
     @State private var wouldBuyAgain: Bool
     @State private var flavorNotes: [String]
+    @State private var tastingDescription: String
     @State private var comments: String
     @State private var acidity: Int
     @State private var sweetness: Int
@@ -35,6 +36,7 @@ struct TastingEditView: View {
         _rating = State(initialValue: tasting?.rating ?? 0)
         _wouldBuyAgain = State(initialValue: tasting?.wouldBuyAgain ?? false)
         _flavorNotes = State(initialValue: tasting?.flavorNotes ?? [])
+        _tastingDescription = State(initialValue: tasting?.tastingDescription ?? "")
         _comments = State(initialValue: tasting?.comments ?? "")
         _acidity = State(initialValue: tasting?.acidity ?? 3)
         _sweetness = State(initialValue: tasting?.sweetness ?? 3)
@@ -73,7 +75,11 @@ struct TastingEditView: View {
                 }
 
                 Section {
-                    NotesField(title: "What do you taste?", notes: $flavorNotes)
+                    VoiceNotesInput(description: $tastingDescription, notes: $flavorNotes)
+                    NotesField(
+                        title: flavorNotes.isEmpty ? "Pick from the flavor wheel" : "Your notes",
+                        notes: $flavorNotes
+                    )
                     if !coffee.roasterNotes.isEmpty {
                         if revealRoasterNotes {
                             VStack(alignment: .leading, spacing: 8) {
@@ -98,10 +104,10 @@ struct TastingEditView: View {
                         }
                     }
                 } header: {
-                    Text("Tasting notes")
+                    Text("What do you taste?")
                 } footer: {
                     if !coffee.roasterNotes.isEmpty && !revealRoasterNotes {
-                        Text("Pick your own notes first, then compare.")
+                        Text("Find your own notes first, then compare.")
                     }
                 }
 
@@ -167,6 +173,7 @@ struct TastingEditView: View {
         target.rating = rating
         target.wouldBuyAgain = wouldBuyAgain
         target.flavorNotes = flavorNotes
+        target.tastingDescription = tastingDescription.trimmingCharacters(in: .whitespacesAndNewlines)
         target.comments = comments.trimmingCharacters(in: .whitespacesAndNewlines)
         target.acidity = acidity
         target.sweetness = sweetness

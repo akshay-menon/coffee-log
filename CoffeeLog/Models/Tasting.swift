@@ -9,6 +9,8 @@ final class Tasting {
     var rating: Int = 0
     var wouldBuyAgain: Bool = false
     var flavorNotes: [String] = []
+    /// What I said (or typed) when describing the cup, before it was turned into notes.
+    var tastingDescription: String = ""
     var comments: String = ""
 
     // Sensory scores, 1–5.

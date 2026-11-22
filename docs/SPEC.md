@@ -30,7 +30,10 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
   All on-device: Vision reads the text, Apple Intelligence (Foundation Models) structures it.
   Without Apple Intelligence (or if it fails) a rule-based parser fills what it can.
   Only empty text fields are filled, so scanning never overwrites what you typed.
-- Log a cup from a coffee: rating, flavor notes (wheel picker), sensory scores, recipe, comments.
+- Log a cup from a coffee: rating, flavor notes, sensory scores, recipe, comments.
+  Notes are captured voice-first: describe the cup out loud (or type), it's transcribed and turned
+  into flavor notes (Apple Intelligence, or keyword matching against the flavor wheel as fallback).
+  The flavor-wheel picker is the secondary way to add or adjust notes. The raw description is kept.
   Recipe pre-fills from the last cup of the same coffee.
 - "Compare with roaster" reveal on the tasting form; matched notes highlighted in cup rows.
 - Cups tab: every tasting, newest first.
