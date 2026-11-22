@@ -4,9 +4,9 @@ import Observation
 import Speech
 import UIKit
 
-/// Hands microphone buffers to whichever recognition request is current. The audio tap runs on a
-/// background thread while requests are swapped on the main thread, so access goes through a lock.
-nonisolated final class RecognitionRequestBox: @unchecked Sendable {
+/// Hands microphone buffers to whichever legacy recognition request is current. The audio tap runs
+/// on a background thread while requests are swapped on the main thread, so access goes through a lock.
+nonisolated final class RecognitionRequestBox: AudioBufferSink, @unchecked Sendable {
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
 
@@ -19,35 +19,48 @@ nonisolated final class RecognitionRequestBox: @unchecked Sendable {
     }
 }
 
-/// Records from the microphone and transcribes live, on-device when the phone supports it.
+/// Records from the microphone and transcribes live, on-device.
 ///
-/// Speech recognition ends a session by itself after a pause (or about a minute of audio). When that
-/// happens while you're still recording, the text so far is kept and a new segment starts, so pauses
-/// never wipe what you said. The screen is kept awake while recording so auto-lock can't cut it off.
+/// Prefers iOS 26's SpeechAnalyzer (`ModernTranscription`), which is much more accurate. Falls back
+/// to SFSpeechRecognizer when that isn't available. The legacy recognizer ends its session by itself
+/// after a pause; when that happens the text so far is kept and a new segment starts. Both paths get
+/// a tasting vocabulary list so flavor words are recognized. The screen stays awake while recording.
 @Observable
 final class SpeechRecorder {
     private(set) var transcript = ""
     private(set) var isRecording = false
+    /// True while getting ready to record (e.g. downloading the speech model on first use).
+    private(set) var isPreparing = false
     private(set) var errorMessage: String?
 
     private let recognizer = SFSpeechRecognizer(locale: .current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
-    private let requestBox = RecognitionRequestBox()
     private var audioEngine: AVAudioEngine?
+    private var isStopping = false
+    /// Text that was already in the description before this recording started.
+    private var prefix = ""
+    private var vocabulary: [String] = []
+
+    // New-model path.
+    private var modern: ModernTranscription?
+
+    // Legacy-path state.
+    private let requestBox = RecognitionRequestBox()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     /// Bumped for every new segment so late callbacks from old segments are ignored.
     private var segmentID = 0
-    /// Text locked in from earlier segments (plus anything already written before recording).
+    /// Text locked in from earlier segments (including `prefix`).
     private var committed = ""
     /// Live text of the current segment.
     private var segment = ""
-    private var isStopping = false
     private var silentSegments = 0
 
     /// Starts recording. New speech is appended to `existingText`.
-    func start(appendingTo existingText: String) async {
-        guard !isRecording else { return }
+    func start(appendingTo existingText: String, vocabulary: [String] = []) async {
+        guard !isRecording, !isPreparing else { return }
         errorMessage = nil
+        isPreparing = true
+        defer { isPreparing = false }
 
         guard await Self.requestSpeechAuthorization() == .authorized else {
             errorMessage = "Allow speech recognition for Coffee Log in Settings to describe notes by voice."
@@ -57,7 +70,10 @@ final class SpeechRecorder {
             errorMessage = "Allow microphone access for Coffee Log in Settings to describe notes by voice."
             return
         }
-        guard let recognizer, recognizer.isAvailable else {
+
+        self.vocabulary = vocabulary
+        let modern = await ModernTranscription.make(vocabulary: vocabulary)
+        if modern == nil, recognizer?.isAvailable != true {
             errorMessage = "Speech recognition isn't available right now. You can type your description instead."
             return
         }
@@ -75,45 +91,68 @@ final class SpeechRecorder {
                 try? session.setActive(false, options: .notifyOthersOnDeactivation)
                 return
             }
-            audioEngine = engine
-            Self.installTap(on: input, format: format, feeding: requestBox)
-            engine.prepare()
-            try engine.start()
 
-            committed = existingText.trimmingCharacters(in: .whitespacesAndNewlines)
+            prefix = existingText.trimmingCharacters(in: .whitespacesAndNewlines)
+            committed = prefix
             segment = ""
-            transcript = committed
+            transcript = prefix
             isStopping = false
             silentSegments = 0
+
+            let sink: AudioBufferSink = modern?.makeSink(inputFormat: format) ?? requestBox
+            Self.installTap(on: input, format: format, feeding: sink)
+            engine.prepare()
+            try engine.start()
+            audioEngine = engine
+
+            if let modern {
+                self.modern = modern
+                modern.onText = { [weak self] text in
+                    guard let self else { return }
+                    self.transcript = [self.prefix, text].filter { !$0.isEmpty }.joined(separator: " ")
+                }
+                try await modern.start()
+            } else if let recognizer {
+                startSegment(with: recognizer)
+            }
+
             isRecording = true
             UIApplication.shared.isIdleTimerDisabled = true
-            startSegment(with: recognizer)
         } catch {
             errorMessage = "Couldn't start recording: \(error.localizedDescription)"
             finish()
         }
     }
 
-    /// Stops listening; the final words of the current segment arrive shortly after.
+    /// Stops listening; the final words arrive shortly after.
     func stop() {
         guard isRecording, !isStopping else { return }
         isStopping = true
-        request?.endAudio()
         stopEngine()
-        // The recognizer normally delivers a final result and we finish then.
-        // Fall back to finishing ourselves in case it never does.
+
+        if let modern {
+            Task { @MainActor [weak self] in
+                await modern.finish()
+                self?.finish()
+            }
+        } else {
+            request?.endAudio()
+        }
+        // Fall back to finishing ourselves in case final results never arrive.
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: .seconds(4))
             if self?.isRecording == true { self?.finish() }
         }
     }
 
-    // MARK: - Segments
+    // MARK: - Legacy SFSpeechRecognizer segments
 
     private func startSegment(with recognizer: SFSpeechRecognizer) {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
+        request.taskHint = .dictation
+        request.contextualStrings = Array(vocabulary.prefix(100))
         if recognizer.supportsOnDeviceRecognition {
             request.requiresOnDeviceRecognition = true
         }
@@ -131,7 +170,7 @@ final class SpeechRecorder {
     }
 
     private func handle(text: String?, isDone: Bool, segmentID id: Int) {
-        guard id == segmentID, isRecording else { return }
+        guard id == segmentID, isRecording || isStopping else { return }
 
         if let text, !text.isEmpty {
             // Some recognizers quietly restart after a pause: the partial result suddenly stops
@@ -144,7 +183,7 @@ final class SpeechRecorder {
             }
             segment = text
             silentSegments = 0
-            updateTranscript()
+            updateLegacyTranscript()
         }
 
         guard isDone else { return }
@@ -171,13 +210,15 @@ final class SpeechRecorder {
             committed = committed.isEmpty ? piece : committed + " " + piece
         }
         segment = ""
-        updateTranscript()
+        updateLegacyTranscript()
     }
 
-    private func updateTranscript() {
+    private func updateLegacyTranscript() {
         let live = segment.trimmingCharacters(in: .whitespacesAndNewlines)
         transcript = [committed, live].filter { !$0.isEmpty }.joined(separator: " ")
     }
+
+    // MARK: - Teardown
 
     private func stopEngine() {
         guard let engine = audioEngine else { return }
@@ -187,8 +228,12 @@ final class SpeechRecorder {
     }
 
     private func finish() {
-        commitSegment()
+        // Safe to call more than once (normal finish plus the timeout fallback).
+        if modern == nil { commitSegment() }
         stopEngine()
+        modern?.onText = nil
+        if !isStopping { modern?.cancel() }
+        modern = nil
         requestBox.set(nil)
         task?.cancel()
         task = nil
@@ -214,10 +259,10 @@ final class SpeechRecorder {
     nonisolated private static func installTap(
         on input: AVAudioInputNode,
         format: AVAudioFormat,
-        feeding box: RecognitionRequestBox
+        feeding sink: AudioBufferSink
     ) {
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            box.append(buffer)
+            sink.append(buffer)
         }
     }
 

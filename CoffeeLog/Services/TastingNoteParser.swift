@@ -9,6 +9,20 @@ struct ExtractedTastingNotes {
 
 /// Turns a free-form spoken or typed tasting description into flavor notes.
 enum TastingNoteParser {
+    /// Words the speech recognizer should expect when describing a coffee: every note on the
+    /// flavor wheel plus common tasting vocabulary that general dictation tends to mishear.
+    static let speechVocabulary: [String] = {
+        let tasting = [
+            "acidity", "acidic", "bright", "juicy", "mouthfeel", "body", "finish", "aftertaste",
+            "sweetness", "bitterness", "astringent", "silky", "syrupy", "tea-like", "clean", "lingering",
+            "floral", "florals", "fruity", "stone fruit", "red fruit", "tropical", "citric", "malic",
+            "jammy", "winey", "fermented", "funky", "boozy", "nutty", "chocolatey", "caramelly",
+            "bergamot", "blackcurrant", "panela", "demerara", "nougat", "praline", "lychee",
+            "tamarind", "rooibos", "oolong", "nectarine", "cacao nib", "AeroPress",
+        ]
+        return FlavorWheel.categories.flatMap(\.notes) + tasting
+    }()
+
     struct Result {
         var notes: [String]
         var usedAppleIntelligence: Bool

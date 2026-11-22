@@ -47,7 +47,7 @@ struct VoiceNotesInput: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(recorder.isRecording ? Color.red : Color.accentColor)
-            .disabled(isParsing)
+            .disabled(isParsing || recorder.isPreparing)
 
             Text(recordHint)
                 .font(.caption)
@@ -165,11 +165,13 @@ struct VoiceNotesInput: View {
 
     private var recordTitle: String {
         if recorder.isRecording { return "Listening… tap to finish" }
+        if recorder.isPreparing { return "Getting ready…" }
         return description.isEmpty ? "Tap to describe what you taste" : "Tap to add more"
     }
 
     private var recordHint: String {
         if recorder.isRecording { return "Talk naturally. Pauses are fine." }
+        if recorder.isPreparing { return "The first time, the speech model may take a moment to download." }
         if notes.isEmpty { return "Say what it reminds you of, e.g. “juicy, like blueberries, with a black tea finish”. Your notes fill in automatically." }
         return "Describe more and any new notes are added."
     }
@@ -182,7 +184,9 @@ struct VoiceNotesInput: View {
         } else {
             isEditing = false
             status = nil
-            Task { await recorder.start(appendingTo: description) }
+            Task {
+                await recorder.start(appendingTo: description, vocabulary: TastingNoteParser.speechVocabulary)
+            }
         }
     }
 
