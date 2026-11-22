@@ -47,7 +47,7 @@ struct VoiceNotesInput: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(recorder.isRecording ? Color.red : Color.accentColor)
-            .disabled(isParsing || recorder.isPreparing)
+            .disabled(isParsing || recorder.isPreparing || recorder.isFinishing)
 
             Text(recordHint)
                 .font(.caption)
@@ -69,7 +69,7 @@ struct VoiceNotesInput: View {
             if phase != .active { recorder.stop() }
         }
         .onAppear { lastParsed = trimmed }
-        .onDisappear { recorder.stop() }
+        .onDisappear { recorder.cancel() }
     }
 
     private var descriptionRow: some View {
@@ -164,6 +164,7 @@ struct VoiceNotesInput: View {
     // MARK: - Text
 
     private var recordTitle: String {
+        if recorder.isFinishing { return "Finishing…" }
         if recorder.isRecording { return "Listening… tap to finish" }
         if recorder.isPreparing { return "Getting ready…" }
         return description.isEmpty ? "Tap to describe what you taste" : "Tap to add more"

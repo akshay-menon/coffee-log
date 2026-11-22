@@ -31,11 +31,13 @@ final class SpeechRecorder {
     private(set) var isRecording = false
     /// True while getting ready to record (e.g. downloading the speech model on first use).
     private(set) var isPreparing = false
+    /// True between tapping stop and the final words being transcribed.
+    var isFinishing: Bool { isRecording && isStopping }
     private(set) var errorMessage: String?
 
     private let recognizer = SFSpeechRecognizer(locale: .current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private var audioEngine: AVAudioEngine?
-    private var isStopping = false
+    private(set) var isStopping = false
     /// Text that was already in the description before this recording started.
     private var prefix = ""
     private var vocabulary: [String] = []
@@ -128,21 +130,31 @@ final class SpeechRecorder {
     func stop() {
         guard isRecording, !isStopping else { return }
         isStopping = true
-        stopEngine()
 
-        if let modern {
-            Task { @MainActor [weak self] in
+        Task { @MainActor [weak self] in
+            // Keep listening briefly so the last word isn't clipped by the tap.
+            try? await Task.sleep(for: .milliseconds(900))
+            guard let self, self.isRecording else { return }
+            self.stopEngine()
+            if let modern = self.modern {
                 await modern.finish()
-                self?.finish()
+                self.finish()
+            } else {
+                self.request?.endAudio()
             }
-        } else {
-            request?.endAudio()
         }
         // Fall back to finishing ourselves in case final results never arrive.
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(5))
             if self?.isRecording == true { self?.finish() }
         }
+    }
+
+    /// Stops immediately without waiting for trailing words (e.g. the app is leaving the screen).
+    func cancel() {
+        guard isRecording else { return }
+        isStopping = false
+        finish()
     }
 
     // MARK: - Legacy SFSpeechRecognizer segments

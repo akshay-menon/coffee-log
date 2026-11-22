@@ -13,6 +13,8 @@ enum TastingNoteParser {
     /// flavor wheel plus common tasting vocabulary that general dictation tends to mishear.
     static let speechVocabulary: [String] = {
         let tasting = [
+            "berry", "berries", "berry-like", "red berries", "dark berries", "citrus", "citrusy",
+            "stone fruits", "dried fruit", "cocoa", "toffee", "molasses", "spice", "spicy",
             "acidity", "acidic", "bright", "juicy", "mouthfeel", "body", "finish", "aftertaste",
             "sweetness", "bitterness", "astringent", "silky", "syrupy", "tea-like", "clean", "lingering",
             "floral", "florals", "fruity", "stone fruit", "red fruit", "tropical", "citric", "malic",
@@ -46,6 +48,9 @@ enum TastingNoteParser {
         let vocabulary = FlavorWheel.categories.flatMap(\.notes).joined(separator: ", ")
         let session = LanguageModelSession(instructions: """
             You turn a coffee taster's spoken description into a list of flavor notes.
+            The text comes from speech recognition, so some words may be misheard sound-alikes.
+            When a word is clearly a misheard flavor, use the flavor it sounds like
+            (for example "parry" means berry, "jazz mean" means jasmine, "burger mot" means bergamot).
             When the taster means one of these known notes, use its exact name: \(vocabulary).
             Use a short custom note (one to three words) only if nothing in the list fits.
             Leave out flavors the taster says are absent (for example "not bitter").
