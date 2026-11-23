@@ -63,7 +63,7 @@ enum SampleData {
         altitude: "Very high altitude grows slowly ripening, dense beans with bright acidity and complex sweetness.",
         whatToExpect: "Look for blueberry first as it cools, jasmine in the aroma, and a chocolatey finish.",
         recipe: .init(
-            doseGrams: 15, waterGrams: 240, waterTempC: 93, grind: "Medium-fine, like table salt",
+            doseGrams: 15, waterGrams: 240, waterTempC: 93, grind: "2 (fine end of the dial)",
             brewTimeSeconds: 150, inverted: false,
             technique: "Press gently: a natural this fruity gets muddy if you force it."
         ),
@@ -73,14 +73,14 @@ enum SampleData {
                   why: "More water dilutes the heavy natural body a little and lets the jasmine and blueberry read more clearly."),
             .init(setting: "Temperature", choice: "93 °C, about typical",
                   why: "Light and dense wants heat, but hotter water exaggerates the ferment; 93 °C gets sweetness without a winey edge."),
-            .init(setting: "Grind", choice: "Medium-fine, a touch finer",
+            .init(setting: "Grind", choice: "Ode 2, a touch finer",
                   why: "Dense light-roast beans give up flavor slowly, so a finer grind helps extract the sugars behind the fruit."),
             .init(setting: "Brew time", choice: "2:30, a bit longer",
                   why: "The extra steep makes up for the light roast's low solubility and builds the chocolate finish."),
         ],
         adjustments: [
-            .init(problem: "Sour or thin", fix: "Grind a little finer or use 95 °C water."),
-            .init(problem: "Bitter or dry", fix: "Grind coarser or press 15 s earlier."),
+            .init(problem: "Sour or thin", fix: "One click finer (1.2), or 95 °C water."),
+            .init(problem: "Bitter or dry", fix: "One click coarser (2.1), or press 15 s earlier."),
         ]
     )
 

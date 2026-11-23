@@ -65,7 +65,7 @@ nonisolated struct CoffeeGuide: Codable, Equatable {
                         "doseGrams": ["type": "number", "description": "Coffee dose in grams."],
                         "waterGrams": ["type": "number", "description": "Total water in grams."],
                         "waterTempC": ["type": "number", "description": "Water temperature in °C."],
-                        "grind": string("Grind size in plain words, e.g. 'medium-fine, like table salt'."),
+                        "grind": string("The setting on their grinder followed by a few words, e.g. '2.1 (two and one click), fine end'. A plain description only if the grinder's scale is unknown."),
                         "brewTimeSeconds": ["type": "integer", "description": "Total brew time in seconds, including the press."],
                         "inverted": ["type": "boolean", "description": "Whether to brew with the AeroPress inverted."],
                         "technique": string("One short sentence on any technique choice specific to this coffee (e.g. a longer bloom for a very fresh roast, a gentle press). Empty string if nothing is out of the ordinary. Never basic AeroPress instructions."),
@@ -95,7 +95,7 @@ nonisolated struct CoffeeGuide: Codable, Equatable {
                         "required": ["problem", "fix"],
                         "properties": [
                             "problem": string("What the cup tastes like, e.g. 'Sour or thin'."),
-                            "fix": string("What to change, e.g. 'Grind a little finer or use water 2°C hotter'."),
+                            "fix": string("What to change, e.g. 'One click finer on the grinder, or water 2°C hotter'."),
                         ],
                     ],
                 ],

@@ -6,6 +6,7 @@ struct SettingsView: View {
     @State private var keyInput = ""
     @State private var savedKey = APIKeyStore.current
     @State private var saveFailed = false
+    @AppStorage(BrewingGear.grinderKey) private var grinder = BrewingGear.defaultGrinder
 
     private var trimmedInput: String { keyInput.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -47,6 +48,18 @@ struct SettingsView: View {
                         Create a key at console.anthropic.com. It's stored in this iPhone's Keychain and only \
                         sent to Anthropic when a guide is written.
                         """)
+                }
+
+                Section {
+                    LabeledContent("Grinder") {
+                        TextField(BrewingGear.defaultGrinder, text: $grinder)
+                            .multilineTextAlignment(.trailing)
+                            .autocorrectionDisabled()
+                    }
+                } header: {
+                    Text("Your gear")
+                } footer: {
+                    Text("Guides give grind sizes as settings on this grinder. Regenerate a guide after changing it.")
                 }
             }
             .navigationTitle("Settings")

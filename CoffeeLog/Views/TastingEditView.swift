@@ -117,7 +117,7 @@ struct TastingEditView: View {
                         LabeledContent("Brew time", value: brewTimeLabel)
                     }
                     LabeledContent("Grind") {
-                        TextField("e.g. Comandante 18", text: $grindSetting)
+                        TextField("e.g. Ode 2.1", text: $grindSetting)
                             .multilineTextAlignment(.trailing)
                     }
                     Toggle("Inverted", isOn: $inverted)

@@ -30,13 +30,23 @@ enum CoffeeGuideGenerator {
         Say which way each choice moves away from a typical AeroPress cup (about 1:15, 92 °C, medium-fine, \
         2 minutes) and why, in terms of how it changes what they'll taste. If their previous cups are \
         listed, use the ratings, recipes and comments to adjust the recipe, and say what you changed.
+
+        Their grinder is named in the request. Give the grind as a setting on that grinder (e.g. "2.1") \
+        followed by a few plain words, and express grind changes in the reasons and fixes in its terms \
+        (e.g. "one click finer"). Only fall back to a plain description if you don't know its scale. \
+        Grind settings in their previous cups are on the same grinder.
         """
 
     static func generate(for coffee: Coffee) async throws -> CoffeeGuide {
         guard let key = APIKeyStore.current else { throw ClaudeError.missingKey }
 
         let today = Date.now.formatted(date: .long, time: .omitted)
-        var prompt = "Write a guide for this coffee. Today is \(today).\n\nBag details:\n\(coffee.guideSourceDescription)"
+        let grinder = BrewingGear.grinder
+        var prompt = "Write a guide for this coffee. Today is \(today).\n\nTheir grinder: \(grinder)"
+        if let notes = BrewingGear.grinderNotes(for: grinder) {
+            prompt += "\n\(notes)"
+        }
+        prompt += "\n\nBag details:\n\(coffee.guideSourceDescription)"
         let cups = coffee.sortedTastings.prefix(5)
         if !cups.isEmpty {
             prompt += "\n\nTheir cups of this coffee so far (newest first):\n"
