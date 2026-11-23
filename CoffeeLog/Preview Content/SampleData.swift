@@ -65,10 +65,19 @@ enum SampleData {
         recipe: .init(
             doseGrams: 15, waterGrams: 240, waterTempC: 93, grind: "Medium-fine, like table salt",
             brewTimeSeconds: 150, inverted: false,
-            steps: ["Rinse the filter with hot water.", "Add coffee, pour 50 g and stir to bloom for 30 s.",
-                    "Pour to 240 g and cap.", "At 2:00, press gently for about 30 s."]
+            technique: "Press gently: a natural this fruity gets muddy if you force it."
         ),
-        whyThisRecipe: "Dense, light-roasted naturals extract well with fairly hot water; a slightly cooler 93 °C keeps the ferment in check.",
+        approach: "A light roast of dense, high-grown beans needs more extraction than usual to reach its sweetness, but the natural process brings fruit that turns boozy if pushed too hard. So: longer and a bit finer, with the temperature held just under hot.",
+        reasons: [
+            .init(setting: "Ratio", choice: "1:16, slightly longer than usual",
+                  why: "More water dilutes the heavy natural body a little and lets the jasmine and blueberry read more clearly."),
+            .init(setting: "Temperature", choice: "93 °C, about typical",
+                  why: "Light and dense wants heat, but hotter water exaggerates the ferment; 93 °C gets sweetness without a winey edge."),
+            .init(setting: "Grind", choice: "Medium-fine, a touch finer",
+                  why: "Dense light-roast beans give up flavor slowly, so a finer grind helps extract the sugars behind the fruit."),
+            .init(setting: "Brew time", choice: "2:30, a bit longer",
+                  why: "The extra steep makes up for the light roast's low solubility and builds the chocolate finish."),
+        ],
         adjustments: [
             .init(problem: "Sour or thin", fix: "Grind a little finer or use 95 °C water."),
             .init(problem: "Bitter or dry", fix: "Grind coarser or press 15 s earlier."),

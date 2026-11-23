@@ -62,7 +62,7 @@ for it yet, but when adding features:
 
 - Keep it lightweight: no accounts. The only network access is the Claude API for coffee guides
   (`ClaudeClient` → `POST https://api.anthropic.com/v1/messages`, raw HTTPS since there's no Swift SDK;
-  model `claude-opus-5-5`, effort `medium`, structured JSON output, `fallbacks: "default"` with the
+  model `claude-sonnet-5-5`, effort `medium`, structured JSON output, `fallbacks: "default"` with the
   `server-side-fallback-2026-07-01` beta). Everything else stays on-device.
 - The Anthropic API key is entered in Settings and stored in the Keychain (`APIKeyStore`). Never put a
   key in source, previews or sample data.

@@ -43,7 +43,7 @@ struct SettingsView: View {
                     Text("Claude")
                 } footer: {
                     Text("""
-                        Used to write a summary and brewing guide for each coffee, about 2¢ per coffee. \
+                        Used to write a summary and brewing guide for each coffee, about 1¢ per coffee. \
                         Create a key at console.anthropic.com. It's stored in this iPhone's Keychain and only \
                         sent to Anthropic when a guide is written.
                         """)

@@ -27,7 +27,7 @@ nonisolated enum ClaudeError: LocalizedError {
 /// Calls the Claude Messages API directly over HTTPS (there's no official Swift SDK).
 /// This is the app's only network access, used to write coffee guides.
 nonisolated struct ClaudeClient {
-    static let model = "claude-opus-5-5"
+    static let model = "claude-sonnet-5-5"
     private static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
 
     let apiKey: String

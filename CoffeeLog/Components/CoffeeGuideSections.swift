@@ -107,21 +107,32 @@ struct CoffeeGuideSections: View {
             .padding(.vertical, 4)
             LabeledContent("Grind", value: recipe.grind)
 
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(recipe.steps.enumerated()), id: \.offset) { index, step in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("\(index + 1).")
-                            .font(.subheadline.monospacedDigit().weight(.semibold))
-                            .foregroundStyle(Color(.secondaryLabel))
-                        Text(step).font(.subheadline)
+            if !recipe.technique.trimmingCharacters(in: .whitespaces).isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Technique").font(.subheadline.weight(.semibold))
+                    Text(recipe.technique).font(.subheadline)
+                }
+                .padding(.vertical, 2)
+            }
+
+            Text(guide.approach)
+                .font(.subheadline)
+                .padding(.vertical, 2)
+
+            if !guide.reasons.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(guide.reasons, id: \.self) { reason in
+                        VStack(alignment: .leading, spacing: 2) {
+                            (Text(reason.setting).fontWeight(.semibold) + Text("  ") + Text(reason.choice))
+                                .font(.subheadline)
+                            Text(reason.why)
+                                .font(.subheadline)
+                                .foregroundStyle(Color(.secondaryLabel))
+                        }
                     }
                 }
+                .padding(.vertical, 4)
             }
-            .padding(.vertical, 4)
-
-            Text(guide.whyThisRecipe)
-                .font(.subheadline)
-                .foregroundStyle(Color(.secondaryLabel))
 
             if !guide.adjustments.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -186,7 +197,8 @@ struct CoffeeGuideSections: View {
     // MARK: - Generation
 
     private func generateIfNeeded() async {
-        guard coffee.guideData == nil, hasKey, !isGenerating, errorMessage == nil else { return }
+        // `guide` is nil both when there's none and when one was saved in an older shape.
+        guard coffee.guide == nil, hasKey, !isGenerating, errorMessage == nil else { return }
         await generate()
     }
 
