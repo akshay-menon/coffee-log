@@ -21,6 +21,8 @@ enum BasicLabelParser {
             switch key {
             case "producer", "farm", "washing station", "station", "cooperative", "co-op", "grower":
                 if label.producer.isEmpty { label.producer = value }
+            case "altitude", "elevation", "masl", "grown at":
+                if label.altitude.isEmpty { label.altitude = value }
             case "variety", "varieties", "varietal", "varietals", "cultivar":
                 if label.variety.isEmpty { label.variety = value }
             case "process", "processing", "method":

@@ -44,6 +44,7 @@ struct CoffeeDetailView: View {
                 detailRow("Region", coffee.region)
                 detailRow("Producer", coffee.producer)
                 detailRow("Variety", coffee.variety)
+                detailRow("Altitude", coffee.altitude)
                 LabeledContent("Process", value: coffee.process.label)
                 LabeledContent("Roast", value: coffee.roastLevel.label)
                 if let roastDate = coffee.roastDate {
@@ -59,6 +60,8 @@ struct CoffeeDetailView: View {
                         .padding(.vertical, 4)
                 }
             }
+
+            CoffeeGuideSections(coffee: coffee)
 
             Section {
                 if coffee.sortedTastings.isEmpty {

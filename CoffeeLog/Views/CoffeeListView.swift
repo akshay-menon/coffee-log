@@ -6,6 +6,7 @@ struct CoffeeListView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Coffee.addedAt, order: .reverse) private var coffees: [Coffee]
     @State private var showingNewCoffee = false
+    @State private var showingSettings = false
 
     var body: some View {
         NavigationStack {
@@ -35,12 +36,18 @@ struct CoffeeListView: View {
                 CoffeeDetailView(coffee: coffee)
             }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Settings", systemImage: "gearshape") { showingSettings = true }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Add coffee", systemImage: "plus") { showingNewCoffee = true }
                 }
             }
             .sheet(isPresented: $showingNewCoffee) {
                 CoffeeEditView(coffee: nil)
+            }
+            .sheet(isPresented: $showingSettings) {
+                SettingsView()
             }
         }
     }

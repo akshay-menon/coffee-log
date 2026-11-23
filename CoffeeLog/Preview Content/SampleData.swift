@@ -54,6 +54,27 @@ enum SampleData {
         insertBasicSamples(into: context)
     }
 
+    /// A hand-written example guide, so previews and the Simulator can show the layout without calling Claude.
+    static let sampleGuide = CoffeeGuide(
+        overview: "A classic natural-process Ethiopian from Guji: fruit-forward and floral, with a juicy, jam-like sweetness.",
+        origin: "Guji in southern Ethiopia is known for heirloom coffees with vivid berry and floral notes.",
+        process: "Natural means the cherries dried whole with the fruit on, which typically adds berry, jammy sweetness and a heavier body.",
+        variety: "Ethiopian heirloom is a mix of local wild varieties, often floral and tea-like.",
+        altitude: "Very high altitude grows slowly ripening, dense beans with bright acidity and complex sweetness.",
+        whatToExpect: "Look for blueberry first as it cools, jasmine in the aroma, and a chocolatey finish.",
+        recipe: .init(
+            doseGrams: 15, waterGrams: 240, waterTempC: 93, grind: "Medium-fine, like table salt",
+            brewTimeSeconds: 150, inverted: false,
+            steps: ["Rinse the filter with hot water.", "Add coffee, pour 50 g and stir to bloom for 30 s.",
+                    "Pour to 240 g and cap.", "At 2:00, press gently for about 30 s."]
+        ),
+        whyThisRecipe: "Dense, light-roasted naturals extract well with fairly hot water; a slightly cooler 93 °C keeps the ferment in check.",
+        adjustments: [
+            .init(problem: "Sour or thin", fix: "Grind a little finer or use 95 °C water."),
+            .init(problem: "Bitter or dry", fix: "Grind coarser or press 15 s earlier."),
+        ]
+    )
+
     private static func makeCoffee(_ name: String, _ roaster: String, _ origin: String, _ process: ProcessMethod, _ notes: [String]) -> Coffee {
         let coffee = Coffee(name: name, roaster: roaster, origin: origin)
         coffee.process = process
@@ -68,6 +89,8 @@ enum SampleData {
         ethiopia.process = .natural
         ethiopia.roastLevel = .light
         ethiopia.roasterNotes = ["Blueberry", "Jasmine", "Milk chocolate"]
+        ethiopia.altitude = "1,950–2,200 masl"
+        ethiopia.setGuide(sampleGuide)
         context.insert(ethiopia)
 
         let colombia = Coffee(name: "La Esperanza", roaster: "Local Roastery", origin: "Colombia")

@@ -10,12 +10,18 @@ final class Coffee {
     var region: String = ""
     var producer: String = ""
     var variety: String = ""
+    var altitude: String = ""
     var processRaw: String = ProcessMethod.washed.rawValue
     var roastLevelRaw: String = RoastLevel.light.rawValue
     var roasterNotes: [String] = []
     var roastDate: Date?
     var addedAt: Date = Date.now
     @Attribute(.externalStorage) var photoData: Data?
+
+    /// Claude-written guide (JSON-encoded `CoffeeGuide`), and the bag details it was written from.
+    var guideData: Data?
+    var guideGeneratedAt: Date?
+    var guideSource: String = ""
 
     @Relationship(deleteRule: .cascade, inverse: \Tasting.coffee)
     var tastings: [Tasting]? = []
@@ -40,6 +46,43 @@ final class Coffee {
 
     var sortedTastings: [Tasting] {
         (tastings ?? []).sorted { $0.date > $1.date }
+    }
+
+    var guide: CoffeeGuide? {
+        guard let guideData else { return nil }
+        return try? JSONDecoder().decode(CoffeeGuide.self, from: guideData)
+    }
+
+    func setGuide(_ guide: CoffeeGuide) {
+        guideData = try? JSONEncoder().encode(guide)
+        guideGeneratedAt = .now
+        guideSource = guideSourceDescription
+    }
+
+    /// The bag's details as text: what the guide is written from.
+    var guideSourceDescription: String {
+        var lines: [String] = []
+        func add(_ label: String, _ value: String) {
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { lines.append("\(label): \(trimmed)") }
+        }
+        add("Name", name)
+        add("Roaster", roaster)
+        add("Country", origin)
+        add("Region", region)
+        add("Producer", producer)
+        add("Variety", variety)
+        add("Altitude", altitude)
+        add("Process", process.label)
+        add("Roast level", roastLevel.label)
+        if let roastDate { add("Roasted on", roastDate.formatted(date: .long, time: .omitted)) }
+        add("Roaster's tasting notes", roasterNotes.joined(separator: ", "))
+        return lines.joined(separator: "\n")
+    }
+
+    /// True when the bag's details changed after the guide was written.
+    var guideIsOutdated: Bool {
+        guideData != nil && guideSource != guideSourceDescription
     }
 
     var averageRating: Double? {

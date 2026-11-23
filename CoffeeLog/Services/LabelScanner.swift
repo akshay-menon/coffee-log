@@ -11,6 +11,7 @@ struct ScannedLabel {
     var region = ""
     var producer = ""
     var variety = ""
+    var altitude = ""
     var process: ProcessMethod?
     var roastLevel: RoastLevel?
     var roastDate: Date?
@@ -46,6 +47,8 @@ struct BagLabelFields {
     var producer: String
     @Guide(description: "Coffee variety or varieties, e.g. Heirloom, Caturra, Gesha, SL28.")
     var variety: String
+    @Guide(description: "Growing altitude as printed, e.g. 1,800 masl or 1700-1900m.")
+    var altitude: String
     @Guide(description: "Processing method as printed, e.g. washed, natural, honey, anaerobic.")
     var process: String
     @Guide(description: "Roast level as printed, e.g. light, medium, dark, filter, espresso.")
@@ -136,6 +139,7 @@ enum LabelScanner {
         label.region = clean(fields.region)
         label.producer = clean(fields.producer)
         label.variety = clean(fields.variety)
+        label.altitude = clean(fields.altitude)
         label.process = processMethod(from: fields.process)
         label.roastLevel = roastLevel(from: fields.roastLevel)
         label.roastDate = roastDate(from: fields.roastDate)

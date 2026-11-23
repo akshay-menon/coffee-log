@@ -40,6 +40,11 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
   family words like "berry-like" anywhere in the description), with a line explaining each close match.
 - Notes are always one flavor each: "Strawberry, Pecan, Toffee" is split wherever notes come in.
 - Cups tab: every tasting, newest first.
+- Coffee guide (Claude): on each coffee, "About this coffee" (origin, process, variety, altitude, what
+  to look for) and "How to brew it" (AeroPress recipe, steps, why, fixes for sour/bitter cups). Written
+  once when the coffee is first opened (needs an Anthropic API key in Settings), saved on the coffee,
+  regenerable; flags when the bag's details change. New cups start from the guide's recipe until the
+  first cup is logged. About 2¢ per coffee.
 - Insights tab (Swift Charts): totals, top coffees, flavor families you notice (with your average
   rating for cups containing them), notes in your 4★+ cups, and average rating by origin.
 

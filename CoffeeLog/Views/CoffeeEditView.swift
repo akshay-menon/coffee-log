@@ -16,6 +16,7 @@ struct CoffeeEditView: View {
     @State private var region: String
     @State private var producer: String
     @State private var variety: String
+    @State private var altitude: String
     @State private var process: ProcessMethod
     @State private var roastLevel: RoastLevel
     @State private var hasRoastDate: Bool
@@ -35,6 +36,7 @@ struct CoffeeEditView: View {
         _region = State(initialValue: coffee?.region ?? "")
         _producer = State(initialValue: coffee?.producer ?? "")
         _variety = State(initialValue: coffee?.variety ?? "")
+        _altitude = State(initialValue: coffee?.altitude ?? "")
         _process = State(initialValue: coffee?.process ?? .washed)
         _roastLevel = State(initialValue: coffee?.roastLevel ?? .light)
         _hasRoastDate = State(initialValue: coffee?.roastDate != nil)
@@ -98,6 +100,7 @@ struct CoffeeEditView: View {
                     TextField("Region", text: $region)
                     TextField("Producer / farm", text: $producer)
                     TextField("Variety", text: $variety)
+                    TextField("Altitude, e.g. 1,800 masl", text: $altitude)
                 }
 
                 Section("Roast") {
@@ -182,6 +185,7 @@ struct CoffeeEditView: View {
         fill(&region, with: label.region)
         fill(&producer, with: label.producer)
         fill(&variety, with: label.variety)
+        fill(&altitude, with: label.altitude)
         if let value = label.process {
             process = value
             filled += 1
@@ -216,6 +220,7 @@ struct CoffeeEditView: View {
         target.region = region.trimmingCharacters(in: .whitespaces)
         target.producer = producer.trimmingCharacters(in: .whitespaces)
         target.variety = variety.trimmingCharacters(in: .whitespaces)
+        target.altitude = altitude.trimmingCharacters(in: .whitespaces)
         target.process = process
         target.roastLevel = roastLevel
         target.roastDate = hasRoastDate ? roastDate : nil

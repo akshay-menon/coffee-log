@@ -42,12 +42,14 @@ struct TastingEditView: View {
         _sweetness = State(initialValue: tasting?.sweetness ?? 3)
         _mouthfeel = State(initialValue: tasting?.mouthfeel ?? 3)
         _bitterness = State(initialValue: tasting?.bitterness ?? 3)
-        _doseGrams = State(initialValue: recipe?.doseGrams ?? 15)
-        _waterGrams = State(initialValue: recipe?.waterGrams ?? 230)
-        _waterTempC = State(initialValue: recipe?.waterTempC ?? 93)
-        _grindSetting = State(initialValue: recipe?.grindSetting ?? "")
-        _brewSeconds = State(initialValue: recipe?.brewSeconds ?? 120)
-        _inverted = State(initialValue: recipe?.inverted ?? false)
+        // With no earlier cup, start from the guide's suggested recipe if there is one.
+        let suggested = recipe == nil ? coffee.guide?.recipe : nil
+        _doseGrams = State(initialValue: recipe?.doseGrams ?? suggested?.doseGrams ?? 15)
+        _waterGrams = State(initialValue: recipe?.waterGrams ?? suggested?.waterGrams ?? 230)
+        _waterTempC = State(initialValue: recipe?.waterTempC ?? suggested?.waterTempC ?? 93)
+        _grindSetting = State(initialValue: recipe?.grindSetting ?? suggested?.grind ?? "")
+        _brewSeconds = State(initialValue: recipe?.brewSeconds ?? suggested?.brewTimeSeconds ?? 120)
+        _inverted = State(initialValue: recipe?.inverted ?? suggested?.inverted ?? false)
     }
 
     private var ratio: String {
