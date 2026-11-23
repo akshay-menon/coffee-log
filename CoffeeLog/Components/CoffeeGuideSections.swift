@@ -15,6 +15,7 @@ struct CoffeeGuideSections: View {
 
     var body: some View {
         if let guide = coffee.guide {
+            guideHeaderSection
             aboutSection(guide)
             brewSection(guide)
         } else {
@@ -71,6 +72,47 @@ struct CoffeeGuideSections: View {
         }
     }
 
+    /// One row above both guide sections, so it's clear Regenerate rewrites the whole guide.
+    private var guideHeaderSection: some View {
+        Section {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles")
+                    .font(.title3)
+                    .foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Coffee guide").font(.headline)
+                    if let date = coffee.guideGeneratedAt {
+                        Text("Written by Claude · \(date.formatted(.dateTime.day().month()))")
+                            .lineLimit(1)
+                            .font(.caption)
+                            .foregroundStyle(Color(.secondaryLabel))
+                    }
+                }
+                Spacer()
+                Button {
+                    Task { await generate() }
+                } label: {
+                    if isGenerating {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.clockwise")
+                            Text("Regenerate")
+                        }
+                        .lineLimit(1)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize(horizontal: true, vertical: false)
+                .disabled(isGenerating || !hasKey)
+            }
+            .padding(.vertical, 2)
+        } footer: {
+            footer
+        }
+    }
+
     private func aboutSection(_ guide: CoffeeGuide) -> some View {
         Section {
             Text(guide.overview)
@@ -87,8 +129,6 @@ struct CoffeeGuideSections: View {
             }
         } header: {
             Text("About this coffee")
-        } footer: {
-            footer
         }
     }
 
@@ -149,11 +189,6 @@ struct CoffeeGuideSections: View {
                 }
                 .padding(.vertical, 4)
             }
-
-            Button(isGenerating ? "Rewriting…" : "Regenerate guide", systemImage: "arrow.clockwise") {
-                Task { await generate() }
-            }
-            .disabled(isGenerating || !hasKey)
         } header: {
             Text("How to brew it")
         } footer: {
@@ -168,10 +203,11 @@ struct CoffeeGuideSections: View {
                 Text(errorMessage)
             }
             if coffee.guideIsOutdated {
-                Text("The bag's details changed since this was written. Regenerate below to update it.")
-            }
-            if let date = coffee.guideGeneratedAt {
-                Text("Written by Claude on \(date.formatted(date: .abbreviated, time: .omitted)) from the bag's details. It can get small details wrong.")
+                Text("The bag's details changed since this was written. Regenerate to update it.")
+            } else if isGenerating {
+                Text("Rewriting the summary and recipe…")
+            } else {
+                Text("The summary and recipe below, written from the bag's details. It can get small details wrong.")
             }
         }
     }
