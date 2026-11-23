@@ -8,6 +8,9 @@ import UIKit
 struct VoiceNotesInput: View {
     @Binding var description: String
     @Binding var notes: [String]
+    /// When set, offers "Guide me with Claude", a step-by-step tasting with the coach.
+    var coachContext: CoachContext? = nil
+    var coachTranscript: Binding<Data?> = .constant(nil)
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var recorder = SpeechRecorder()
@@ -16,6 +19,7 @@ struct VoiceNotesInput: View {
     @State private var status: String?
     @State private var isTyping = false
     @State private var showingWheel = false
+    @State private var showingCoach = false
     @FocusState private var isEditing: Bool
 
     private var trimmed: String { description.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -54,6 +58,21 @@ struct VoiceNotesInput: View {
                 .foregroundStyle(Color(.secondaryLabel))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
+
+            if let coachContext {
+                Button {
+                    showingCoach = true
+                } label: {
+                    Label("Not sure? Let Claude guide you", systemImage: "sparkles")
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                }
+                .buttonStyle(.bordered)
+                .disabled(recorder.isRecording || isParsing)
+                .fullScreenCover(isPresented: $showingCoach) {
+                    TastingCoachView(context: coachContext, onFinish: applyCoachResult)
+                }
+            }
         }
         .padding(.vertical, 6)
         .onChange(of: recorder.transcript) { _, text in
@@ -189,6 +208,22 @@ struct VoiceNotesInput: View {
                 await recorder.start(appendingTo: description, vocabulary: TastingNoteParser.speechVocabulary)
             }
         }
+    }
+
+    private func applyCoachResult(_ result: TastingCoachView.Result) {
+        let added = result.notes.filter { note in
+            !notes.contains { $0.caseInsensitiveCompare(note) == .orderedSame }
+        }
+        withAnimation {
+            notes.append(contentsOf: added)
+            let summary = result.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !summary.isEmpty {
+                description = trimmed.isEmpty ? summary : trimmed + "\n\n" + summary
+                lastParsed = description.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        coachTranscript.wrappedValue = result.transcript
+        status = added.isEmpty ? nil : "Added \(added.joined(separator: ", ")) from your tasting with Claude."
     }
 
     private func parse() async {

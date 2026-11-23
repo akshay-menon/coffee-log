@@ -60,7 +60,11 @@ final class Coffee {
     }
 
     /// The bag's details as text: what the guide is written from.
-    var guideSourceDescription: String {
+    var guideSourceDescription: String { detailsDescription(includingRoasterNotes: true) }
+
+    /// The bag's details as "Label: value" lines. The tasting coach leaves the roaster's notes out,
+    /// so it coaches blind.
+    func detailsDescription(includingRoasterNotes: Bool) -> String {
         var lines: [String] = []
         func add(_ label: String, _ value: String) {
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -76,7 +80,9 @@ final class Coffee {
         add("Process", process.label)
         add("Roast level", roastLevel.label)
         if let roastDate { add("Roasted on", roastDate.formatted(date: .long, time: .omitted)) }
-        add("Roaster's tasting notes", roasterNotes.joined(separator: ", "))
+        if includingRoasterNotes {
+            add("Roaster's tasting notes", roasterNotes.joined(separator: ", "))
+        }
         return lines.joined(separator: "\n")
     }
 

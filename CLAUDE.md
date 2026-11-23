@@ -60,12 +60,16 @@ for it yet, but when adding features:
 
 ## Conventions
 
-- Keep it lightweight: no accounts. The only network access is the Claude API for coffee guides
+- Keep it lightweight: no accounts. The only network access is the Claude API for coffee guides and the tasting coach
   (`ClaudeClient` → `POST https://api.anthropic.com/v1/messages`, raw HTTPS since there's no Swift SDK;
   model `claude-sonnet-5-5`, effort `medium`, structured JSON output, `fallbacks: "default"` with the
   `server-side-fallback-2026-07-01` beta). Everything else stays on-device.
 - The Anthropic API key is entered in Settings and stored in the Keychain (`APIKeyStore`). Never put a
   key in source, previews or sample data.
+- Tasting coach (`TastingCoachSession` / `TastingCoachView`): multi-turn Claude chat while logging a cup, one
+  question per turn as structured JSON (message, tap options, notes so far, done, summary), effort `low` for speed.
+  It coaches blind: never send it the roaster's notes (`detailsDescription(includingRoasterNotes: false)`).
+  The vocabulary is passed in (`CoachContext`), so it isn't tied to `FlavorWheel`. Transcript saved on the cup.
 - Coffee guides (`CoffeeGuide`, written by `CoffeeGuideGenerator`) are generated once per coffee when it's
   first opened with a key set, stored as JSON on the coffee, and regenerated only on request.
 - Prefer system components (Form, List, LabeledContent, ContentUnavailableView).

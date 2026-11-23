@@ -26,6 +26,7 @@ struct TastingEditView: View {
     @State private var brewSeconds: Int
     @State private var inverted: Bool
     @State private var revealRoasterNotes = false
+    @State private var coachTranscript: Data?
 
     init(coffee: Coffee, tasting: Tasting? = nil) {
         self.coffee = coffee
@@ -38,6 +39,7 @@ struct TastingEditView: View {
         _flavorNotes = State(initialValue: tasting?.flavorNotes ?? [])
         _tastingDescription = State(initialValue: tasting?.tastingDescription ?? "")
         _comments = State(initialValue: tasting?.comments ?? "")
+        _coachTranscript = State(initialValue: tasting?.coachTranscript)
         _acidity = State(initialValue: tasting?.acidity ?? 3)
         _sweetness = State(initialValue: tasting?.sweetness ?? 3)
         _mouthfeel = State(initialValue: tasting?.mouthfeel ?? 3)
@@ -50,6 +52,15 @@ struct TastingEditView: View {
         _grindSetting = State(initialValue: recipe?.grindSetting ?? suggested?.grind ?? "")
         _brewSeconds = State(initialValue: recipe?.brewSeconds ?? suggested?.brewTimeSeconds ?? 120)
         _inverted = State(initialValue: recipe?.inverted ?? suggested?.inverted ?? false)
+    }
+
+    /// What the tasting coach is told: the bag without the roaster's notes, and earlier cups' notes.
+    private var coachContext: CoachContext {
+        CoachContext(
+            itemDetails: coffee.detailsDescription(includingRoasterNotes: false),
+            earlierNotes: coffee.sortedTastings.filter { $0 !== tasting }.map(\.flavorNotes),
+            vocabulary: FlavorWheel.categories.map { ($0.name, $0.notes) }
+        )
     }
 
     private var ratio: String {
@@ -73,7 +84,12 @@ struct TastingEditView: View {
                 }
 
                 Section {
-                    VoiceNotesInput(description: $tastingDescription, notes: $flavorNotes)
+                    VoiceNotesInput(
+                        description: $tastingDescription,
+                        notes: $flavorNotes,
+                        coachContext: coachContext,
+                        coachTranscript: $coachTranscript
+                    )
                     if !coffee.roasterNotes.isEmpty {
                         if revealRoasterNotes {
                             RoasterComparison(matches: NoteMatcher.match(
@@ -160,6 +176,7 @@ struct TastingEditView: View {
         target.flavorNotes = NoteText.normalize(flavorNotes)
         target.tastingDescription = tastingDescription.trimmingCharacters(in: .whitespacesAndNewlines)
         target.comments = comments.trimmingCharacters(in: .whitespacesAndNewlines)
+        if coachTranscript != nil { target.coachTranscript = coachTranscript }
         target.acidity = acidity
         target.sweetness = sweetness
         target.mouthfeel = mouthfeel

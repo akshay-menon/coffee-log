@@ -12,6 +12,8 @@ final class Tasting {
     /// What I said (or typed) when describing the cup, before it was turned into notes.
     var tastingDescription: String = ""
     var comments: String = ""
+    /// The tasting-coach conversation for this cup, if one was used (JSON-encoded `[CoachLine]`).
+    var coachTranscript: Data?
 
     // Sensory scores, 1–5.
     var acidity: Int = 3

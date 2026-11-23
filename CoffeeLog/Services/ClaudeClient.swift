@@ -16,16 +16,16 @@ nonisolated enum ClaudeError: LocalizedError {
         case .invalidKey: "Anthropic rejected the API key. Check it in Settings."
         case .rateLimited: "Too many requests right now. Try again in a minute."
         case .overloaded: "Claude is busy right now. Try again in a minute."
-        case .refused: "Claude declined to write this guide."
-        case .truncated: "The guide came back incomplete. Try again."
-        case .offline: "You're offline. The guide will be written when you're back online."
+        case .refused: "Claude declined this request."
+        case .truncated: "Claude's reply came back incomplete. Try again."
+        case .offline: "You're offline. Try again when you're back online."
         case .server(let message): message
         }
     }
 }
 
 /// Calls the Claude Messages API directly over HTTPS (there's no official Swift SDK).
-/// This is the app's only network access, used to write coffee guides.
+/// This is the app's only network access, used for coffee guides and the tasting coach.
 nonisolated struct ClaudeClient {
     static let model = "claude-sonnet-5-5"
     private static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
@@ -34,6 +34,22 @@ nonisolated struct ClaudeClient {
 
     /// Sends one request and returns the JSON text of a structured-output response matching `schema`.
     func structuredResponse(system: String, prompt: String, schema: [String: Any]) async throws -> Data {
+        try await structuredResponse(
+            system: system,
+            messages: [["role": "user", "content": prompt]],
+            schema: schema
+        )
+    }
+
+    /// Multi-turn version: `messages` alternate "user" and "assistant", starting and ending with "user".
+    /// Lower `effort` answers faster, for interactive use.
+    func structuredResponse(
+        system: String,
+        messages: [[String: String]],
+        schema: [String: Any],
+        effort: String = "medium",
+        maxTokens: Int = 16000
+    ) async throws -> Data {
         var request = URLRequest(url: Self.endpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 180
@@ -45,14 +61,14 @@ nonisolated struct ClaudeClient {
 
         let body: [String: Any] = [
             "model": Self.model,
-            "max_tokens": 16000,
+            "max_tokens": maxTokens,
             "system": system,
             "fallbacks": "default",
             "output_config": [
-                "effort": "medium",
+                "effort": effort,
                 "format": ["type": "json_schema", "schema": schema],
             ],
-            "messages": [["role": "user", "content": prompt]],
+            "messages": messages,
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
@@ -74,7 +90,7 @@ nonisolated struct ClaudeClient {
         default: break
         }
         guard let text = message.content.first(where: { $0.type == "text" })?.text else {
-            throw ClaudeError.server("Claude's reply didn't include a guide. Try again.")
+            throw ClaudeError.server("Claude's reply was empty. Try again.")
         }
         return Data(text.utf8)
     }
