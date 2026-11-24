@@ -45,6 +45,9 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
   once when the coffee is first opened (needs an Anthropic API key in Settings), saved on the coffee,
   regenerable; flags when the bag's details change. Grind sizes are given as settings on the grinder set in Settings (default Fellow Ode Gen 1). New cups start from the guide's recipe until the
   first cup is logged. Claude Sonnet 5.5, about 1¢ per coffee.
+- Today's recipe (Claude): logging a cup opens with a recipe for this cup, planned from the bag and earlier
+  cups' ratings and comments (small changes, with the reasoning), and fills in the measurements. The first cup
+  uses the coffee guide's recipe.
 - Tasting coach (Claude): "Not sure? Let Claude guide you" on the cup form opens a guided tasting. Claude asks one
   question at a time (aroma, acidity, sweetness, flavors from family to specific note, body, finish), with tappable
   answers or voice/typed replies, then fills in notes and a description. Coached blind: it isn't told the roaster's

@@ -72,5 +72,9 @@ for it yet, but when adding features:
   The vocabulary is passed in (`CoachContext`), so it isn't tied to `FlavorWheel`. Transcript saved on the cup.
 - Coffee guides (`CoffeeGuide`, written by `CoffeeGuideGenerator`) are generated once per coffee when it's
   first opened with a key set, stored as JSON on the coffee, and regenerated only on request.
+- Next-cup plan (`BrewPlan`, written by `BrewPlanGenerator`): when logging a cup of a coffee that already has cups,
+  Claude plans the recipe from the bag and earlier cups (effort `low`) and the form's measurements are filled from it.
+  Saved on the coffee with the cup history it was made from (`brewPlanBasis`), so it's redone only after cups change.
+  With no cups yet the form uses the guide's recipe and reasoning.
 - Prefer system components (Form, List, LabeledContent, ContentUnavailableView).
 - Add a `#Preview` using `SampleData.container` for each new screen.

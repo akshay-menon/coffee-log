@@ -2,7 +2,7 @@ import Foundation
 
 /// Writes a `CoffeeGuide` for a coffee with Claude.
 enum CoffeeGuideGenerator {
-    private static let system = """
+    static let system = """
         You are a specialty-coffee educator and brewing expert. You're helping someone who brews AeroPress \
         every day and is learning to taste coffee and pick out tasting notes. Explain coffee terms in plain \
         words and keep each field short: one to three sentences.
@@ -39,20 +39,7 @@ enum CoffeeGuideGenerator {
 
     static func generate(for coffee: Coffee) async throws -> CoffeeGuide {
         guard let key = APIKeyStore.current else { throw ClaudeError.missingKey }
-
-        let today = Date.now.formatted(date: .long, time: .omitted)
-        let grinder = BrewingGear.grinder
-        var prompt = "Write a guide for this coffee. Today is \(today).\n\nTheir grinder: \(grinder)"
-        if let notes = BrewingGear.grinderNotes(for: grinder) {
-            prompt += "\n\(notes)"
-        }
-        prompt += "\n\nBag details:\n\(coffee.guideSourceDescription)"
-        let cups = coffee.sortedTastings.prefix(5)
-        if !cups.isEmpty {
-            prompt += "\n\nTheir cups of this coffee so far (newest first):\n"
-            prompt += cups.map(describe).joined(separator: "\n")
-        }
-
+        let prompt = "Write a guide for this coffee. " + context(for: coffee, cups: 5)
         let json = try await ClaudeClient(apiKey: key).structuredResponse(
             system: system,
             prompt: prompt,
@@ -61,14 +48,20 @@ enum CoffeeGuideGenerator {
         return try JSONDecoder().decode(CoffeeGuide.self, from: json)
     }
 
-    private static func describe(_ cup: Tasting) -> String {
-        var parts: [String] = []
-        parts.append(cup.rating > 0 ? "rated \(cup.rating)/5" : "not rated")
-        parts.append("\(cup.doseGrams.formatted())g coffee, \(cup.waterGrams.formatted())g water, \(cup.waterTempC.formatted())°C")
-        parts.append("\(cup.brewSeconds)s\(cup.inverted ? ", inverted" : "")")
-        if !cup.grindSetting.isEmpty { parts.append("grind \(cup.grindSetting)") }
-        if !cup.flavorNotes.isEmpty { parts.append("tasted: \(cup.flavorNotes.joined(separator: ", "))") }
-        if !cup.comments.isEmpty { parts.append("comments: \(cup.comments)") }
-        return "- " + parts.joined(separator: "; ")
+    /// Today's date, their grinder, the bag details and their latest cups, as told to Claude.
+    static func context(for coffee: Coffee, cups count: Int) -> String {
+        let today = Date.now.formatted(date: .long, time: .omitted)
+        let grinder = BrewingGear.grinder
+        var prompt = "Today is \(today).\n\nTheir grinder: \(grinder)"
+        if let notes = BrewingGear.grinderNotes(for: grinder) {
+            prompt += "\n\(notes)"
+        }
+        prompt += "\n\nBag details:\n\(coffee.guideSourceDescription)"
+        let cups = coffee.sortedTastings.prefix(count)
+        if !cups.isEmpty {
+            prompt += "\n\nTheir cups of this coffee so far (newest first):\n"
+            prompt += cups.map(\.recipeDescription).joined(separator: "\n")
+        }
+        return prompt
     }
 }

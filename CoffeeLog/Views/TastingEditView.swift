@@ -27,12 +27,15 @@ struct TastingEditView: View {
     @State private var inverted: Bool
     @State private var revealRoasterNotes = false
     @State private var coachTranscript: Data?
+    @State private var plan: BrewPlan?
+    @State private var isPlanning = false
+    @State private var planError: String?
+    /// The recipe the form was filled with, so a plan that arrives later only replaces it if untouched.
+    @State private var filledRecipe: RecipeValues
 
     init(coffee: Coffee, tasting: Tasting? = nil) {
         self.coffee = coffee
         self.tasting = tasting
-        // New cups start from the last recipe used for this coffee.
-        let recipe = tasting ?? coffee.sortedTastings.first
         _date = State(initialValue: tasting?.date ?? .now)
         _rating = State(initialValue: tasting?.rating ?? 0)
         _wouldBuyAgain = State(initialValue: tasting?.wouldBuyAgain ?? false)
@@ -44,14 +47,29 @@ struct TastingEditView: View {
         _sweetness = State(initialValue: tasting?.sweetness ?? 3)
         _mouthfeel = State(initialValue: tasting?.mouthfeel ?? 3)
         _bitterness = State(initialValue: tasting?.bitterness ?? 3)
-        // With no earlier cup, start from the guide's suggested recipe if there is one.
-        let suggested = recipe == nil ? coffee.guide?.recipe : nil
-        _doseGrams = State(initialValue: recipe?.doseGrams ?? suggested?.doseGrams ?? 15)
-        _waterGrams = State(initialValue: recipe?.waterGrams ?? suggested?.waterGrams ?? 230)
-        _waterTempC = State(initialValue: recipe?.waterTempC ?? suggested?.waterTempC ?? 93)
-        _grindSetting = State(initialValue: recipe?.grindSetting ?? suggested?.grind ?? "")
-        _brewSeconds = State(initialValue: recipe?.brewSeconds ?? suggested?.brewTimeSeconds ?? 120)
-        _inverted = State(initialValue: recipe?.inverted ?? suggested?.inverted ?? false)
+        // A new cup starts from Claude's plan for it if there's a current one, else the last cup,
+        // else the guide's suggested recipe.
+        let savedPlan = tasting == nil ? coffee.currentBrewPlan : nil
+        let values: RecipeValues
+        if let tasting {
+            values = RecipeValues(tasting)
+        } else if let savedPlan {
+            values = RecipeValues(savedPlan)
+        } else if let last = coffee.sortedTastings.first {
+            values = RecipeValues(last)
+        } else if let suggested = coffee.guide?.recipe {
+            values = RecipeValues(suggested)
+        } else {
+            values = RecipeValues()
+        }
+        _plan = State(initialValue: savedPlan)
+        _filledRecipe = State(initialValue: values)
+        _doseGrams = State(initialValue: values.doseGrams)
+        _waterGrams = State(initialValue: values.waterGrams)
+        _waterTempC = State(initialValue: values.waterTempC)
+        _grindSetting = State(initialValue: values.grindSetting)
+        _brewSeconds = State(initialValue: values.brewSeconds)
+        _inverted = State(initialValue: values.inverted)
     }
 
     /// What the tasting coach is told: the bag without the roaster's notes, and earlier cups' notes.
@@ -75,12 +93,32 @@ struct TastingEditView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if tasting == nil {
+                    planSection
+                }
+
                 Section {
-                    DatePicker("Date", selection: $date, in: ...Date.now)
-                    LabeledContent("Rating") {
-                        RatingView(rating: $rating)
+                    Stepper(value: $doseGrams, in: 5...40, step: 0.5) {
+                        LabeledContent("Dose", value: "\(doseGrams.formatted()) g")
                     }
-                    Toggle("Would buy again", isOn: $wouldBuyAgain)
+                    Stepper(value: $waterGrams, in: 50...500, step: 5) {
+                        LabeledContent("Water", value: "\(waterGrams.formatted()) g")
+                    }
+                    Stepper(value: $waterTempC, in: 70...100, step: 1) {
+                        LabeledContent("Temperature", value: "\(waterTempC.formatted()) °C")
+                    }
+                    Stepper(value: $brewSeconds, in: 15...600, step: 15) {
+                        LabeledContent("Brew time", value: brewTimeLabel)
+                    }
+                    LabeledContent("Grind") {
+                        TextField("e.g. 2.1", text: $grindSetting)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    Toggle("Inverted", isOn: $inverted)
+                } header: {
+                    Text("AeroPress recipe")
+                } footer: {
+                    Text("Ratio \(ratio)")
                 }
 
                 Section {
@@ -120,27 +158,11 @@ struct TastingEditView: View {
                 }
 
                 Section {
-                    Stepper(value: $doseGrams, in: 5...40, step: 0.5) {
-                        LabeledContent("Dose", value: "\(doseGrams.formatted()) g")
+                    LabeledContent("Rating") {
+                        RatingView(rating: $rating)
                     }
-                    Stepper(value: $waterGrams, in: 50...500, step: 5) {
-                        LabeledContent("Water", value: "\(waterGrams.formatted()) g")
-                    }
-                    Stepper(value: $waterTempC, in: 70...100, step: 1) {
-                        LabeledContent("Temperature", value: "\(waterTempC.formatted()) °C")
-                    }
-                    Stepper(value: $brewSeconds, in: 15...600, step: 15) {
-                        LabeledContent("Brew time", value: brewTimeLabel)
-                    }
-                    LabeledContent("Grind") {
-                        TextField("e.g. Ode 2.1", text: $grindSetting)
-                            .multilineTextAlignment(.trailing)
-                    }
-                    Toggle("Inverted", isOn: $inverted)
-                } header: {
-                    Text("AeroPress recipe")
-                } footer: {
-                    Text("Ratio \(ratio)")
+                    Toggle("Would buy again", isOn: $wouldBuyAgain)
+                    DatePicker("Date", selection: $date, in: ...Date.now)
                 }
 
                 Section("Comments") {
@@ -158,7 +180,120 @@ struct TastingEditView: View {
                     Button("Save", action: save)
                 }
             }
+            .task { await planIfNeeded() }
         }
+    }
+
+    // MARK: - Today's recipe
+
+    private var currentRecipe: RecipeValues {
+        RecipeValues(doseGrams: doseGrams, waterGrams: waterGrams, waterTempC: waterTempC,
+                     grindSetting: grindSetting, brewSeconds: brewSeconds, inverted: inverted)
+    }
+
+    @ViewBuilder
+    private var planSection: some View {
+        let cups = coffee.sortedTastings.count
+        if let plan {
+            Section {
+                Text(plan.summary)
+                if !plan.technique.isEmpty {
+                    Text(plan.technique).foregroundStyle(Color(.secondaryLabel))
+                }
+                ForEach(plan.reasons, id: \.self, content: reasonRow)
+                if currentRecipe != RecipeValues(plan) {
+                    Button("Use this recipe", systemImage: "arrow.down") { apply(RecipeValues(plan)) }
+                }
+            } header: {
+                planHeader
+            } footer: {
+                Text("Planned by Claude from the bag and your \(cups == 1 ? "last cup" : "last \(cups) cups").")
+            }
+        } else if isPlanning {
+            Section {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Planning from your \(cups == 1 ? "last cup" : "\(cups) cups")…")
+                        .foregroundStyle(Color(.secondaryLabel))
+                }
+            } header: {
+                planHeader
+            } footer: {
+                Text("Your last cup's recipe is filled in below until the plan is ready.")
+            }
+        } else if let planError {
+            Section {
+                Text(planError).foregroundStyle(Color(.secondaryLabel))
+                Button("Try again", systemImage: "arrow.clockwise") { Task { await planIfNeeded() } }
+            } header: {
+                planHeader
+            } footer: {
+                Text("Your last cup's recipe is filled in below.")
+            }
+        } else if cups == 0, let guide = coffee.guide {
+            Section {
+                Text(guide.approach)
+                if !guide.recipe.technique.isEmpty {
+                    Text(guide.recipe.technique).foregroundStyle(Color(.secondaryLabel))
+                }
+                ForEach(guide.reasons, id: \.self, content: reasonRow)
+            } header: {
+                planHeader
+            } footer: {
+                Text("From the coffee guide. After this cup, Claude will adjust the recipe from how it went.")
+            }
+        } else if cups > 0 {
+            Section {
+                Text("Starting from your last cup's recipe.")
+            } header: {
+                planHeader
+            } footer: {
+                Text("Add your Anthropic API key in Settings and Claude will plan each cup from the last ones.")
+            }
+        }
+    }
+
+    private var planHeader: some View {
+        Label("Today's recipe", systemImage: "sparkles")
+    }
+
+    private func reasonRow(_ reason: CoffeeGuide.Reason) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            (Text(reason.setting).bold() + Text("  " + reason.choice))
+            Text(reason.why)
+                .font(.subheadline)
+                .foregroundStyle(Color(.secondaryLabel))
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func planIfNeeded() async {
+        guard tasting == nil, plan == nil, !isPlanning, !coffee.sortedTastings.isEmpty,
+              APIKeyStore.current != nil else { return }
+        isPlanning = true
+        planError = nil
+        defer { isPlanning = false }
+        do {
+            let newPlan = try await BrewPlanGenerator.generate(for: coffee)
+            coffee.setBrewPlan(newPlan)
+            withAnimation {
+                plan = newPlan
+                // Only replace the filled-in recipe if it hasn't been changed by hand.
+                if currentRecipe == filledRecipe { apply(RecipeValues(newPlan)) }
+            }
+        } catch {
+            planError = error.localizedDescription
+        }
+    }
+
+    private func apply(_ values: RecipeValues) {
+        doseGrams = values.doseGrams
+        waterGrams = values.waterGrams
+        waterTempC = values.waterTempC
+        grindSetting = values.grindSetting
+        brewSeconds = values.brewSeconds
+        inverted = values.inverted
+        filledRecipe = values
     }
 
     private func save() {
@@ -188,6 +323,33 @@ struct TastingEditView: View {
         target.brewSeconds = brewSeconds
         target.inverted = inverted
         dismiss()
+    }
+}
+
+/// The brew settings on the form.
+private struct RecipeValues: Equatable {
+    var doseGrams: Double = 15
+    var waterGrams: Double = 230
+    var waterTempC: Double = 93
+    var grindSetting = ""
+    var brewSeconds = 120
+    var inverted = false
+}
+
+extension RecipeValues {
+    init(_ cup: Tasting) {
+        self.init(doseGrams: cup.doseGrams, waterGrams: cup.waterGrams, waterTempC: cup.waterTempC,
+                  grindSetting: cup.grindSetting, brewSeconds: cup.brewSeconds, inverted: cup.inverted)
+    }
+
+    init(_ plan: BrewPlan) {
+        self.init(doseGrams: plan.doseGrams, waterGrams: plan.waterGrams, waterTempC: plan.waterTempC,
+                  grindSetting: plan.grindSetting, brewSeconds: plan.brewTimeSeconds, inverted: plan.inverted)
+    }
+
+    init(_ recipe: CoffeeGuide.Recipe) {
+        self.init(doseGrams: recipe.doseGrams, waterGrams: recipe.waterGrams, waterTempC: recipe.waterTempC,
+                  grindSetting: recipe.grindSetting, brewSeconds: recipe.brewTimeSeconds, inverted: recipe.inverted)
     }
 }
 

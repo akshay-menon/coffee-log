@@ -35,6 +35,18 @@ final class Tasting {
         self.date = date
     }
 
+    /// The cup's recipe and verdict on one line, as Claude is told it.
+    var recipeDescription: String {
+        var parts: [String] = [date.formatted(date: .abbreviated, time: .omitted)]
+        parts.append(rating > 0 ? "rated \(rating)/5" : "not rated")
+        parts.append("\(doseGrams.formatted())g coffee, \(waterGrams.formatted())g water, \(waterTempC.formatted())°C")
+        parts.append("\(brewSeconds)s\(inverted ? ", inverted" : "")")
+        if !grindSetting.isEmpty { parts.append("grind \(grindSetting)") }
+        if !flavorNotes.isEmpty { parts.append("tasted: \(flavorNotes.joined(separator: ", "))") }
+        if !comments.isEmpty { parts.append("comments: \(comments)") }
+        return "- " + parts.joined(separator: "; ")
+    }
+
     /// How each of the roaster's notes lines up with this cup's notes and description.
     var roasterMatches: [NoteMatch] {
         NoteMatcher.match(

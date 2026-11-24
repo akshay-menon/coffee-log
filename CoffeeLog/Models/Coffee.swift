@@ -23,6 +23,10 @@ final class Coffee {
     var guideGeneratedAt: Date?
     var guideSource: String = ""
 
+    /// Claude's recipe for the next cup (JSON-encoded `BrewPlan`), and the cup history it was planned from.
+    var brewPlanData: Data?
+    var brewPlanBasis: String = ""
+
     @Relationship(deleteRule: .cascade, inverse: \Tasting.coffee)
     var tastings: [Tasting]? = []
 
@@ -57,6 +61,23 @@ final class Coffee {
         guideData = try? JSONEncoder().encode(guide)
         guideGeneratedAt = .now
         guideSource = guideSourceDescription
+    }
+
+    /// The saved next-cup plan, if it was made from the current bag details and cups.
+    var currentBrewPlan: BrewPlan? {
+        guard let brewPlanData, brewPlanBasis == brewPlanSourceDescription else { return nil }
+        return try? JSONDecoder().decode(BrewPlan.self, from: brewPlanData)
+    }
+
+    func setBrewPlan(_ plan: BrewPlan) {
+        brewPlanData = try? JSONEncoder().encode(plan)
+        brewPlanBasis = brewPlanSourceDescription
+    }
+
+    /// What a next-cup plan depends on: the bag, the grinder and every cup's recipe and verdict.
+    var brewPlanSourceDescription: String {
+        ([guideSourceDescription, BrewingGear.grinder] + sortedTastings.map(\.recipeDescription))
+            .joined(separator: "\n")
     }
 
     /// The bag's details as text: what the guide is written from.
