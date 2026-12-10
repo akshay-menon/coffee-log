@@ -63,7 +63,7 @@ struct VoiceNotesInput: View {
                 Button {
                     showingCoach = true
                 } label: {
-                    Label("Not sure? Let Claude guide you", systemImage: "sparkles")
+                    Label("Guided tasting", systemImage: "cup.and.saucer")
                         .font(.subheadline.weight(.medium))
                         .frame(maxWidth: .infinity, minHeight: 36)
                 }
@@ -118,7 +118,7 @@ struct VoiceNotesInput: View {
                         .foregroundStyle(Color(.secondaryLabel))
                 }
             } else if !recorder.isRecording, !trimmed.isEmpty, trimmed != lastParsed {
-                Button("Find notes in description", systemImage: "sparkles") {
+                Button("Extract notes", systemImage: "tag") {
                     isEditing = false
                     Task { await parse() }
                 }
@@ -139,7 +139,7 @@ struct VoiceNotesInput: View {
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Label("Your notes", systemImage: "sparkles")
+                    Text("Your notes")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.primary)
                     Spacer()
@@ -223,7 +223,7 @@ struct VoiceNotesInput: View {
             }
         }
         coachTranscript.wrappedValue = result.transcript
-        status = added.isEmpty ? nil : "Added \(added.joined(separator: ", ")) from your tasting with Claude."
+        status = added.isEmpty ? nil : "Added \(added.joined(separator: ", ")) from your guided tasting."
     }
 
     private func parse() async {

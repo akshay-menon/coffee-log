@@ -1,9 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// "About this coffee" and "How to brew it", written by Claude. Used inside the coffee detail List;
-/// each part is its own Section. Writes the guide automatically the first time a coffee is opened
-/// (when an API key is set), then keeps it on the coffee.
+/// "About this coffee" and "How to brew it". Used inside the coffee detail List;
+/// each part is its own Section. Generates once when a coffee is first opened (with an API key set),
+/// then keeps it on the coffee until refreshed.
 struct CoffeeGuideSections: View {
     let coffee: Coffee
 
@@ -12,10 +12,11 @@ struct CoffeeGuideSections: View {
     @State private var hasKey = APIKeyStore.current != nil
     @State private var showingSettings = false
     @State private var showingMore = false
+    @State private var showingReasons = false
+    @State private var showingAdjustments = false
 
     var body: some View {
         if let guide = coffee.guide {
-            guideHeaderSection
             aboutSection(guide)
             brewSection(guide)
         } else {
@@ -45,15 +46,15 @@ struct CoffeeGuideSections: View {
             if isGenerating {
                 HStack(spacing: 10) {
                     ProgressView()
-                    Text("Writing a guide for this coffee…")
+                    Text("Preparing coffee notes and recipe…")
                         .foregroundStyle(Color(.secondaryLabel))
                 }
             } else if !hasKey {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Get a short explainer and an AeroPress recipe for each coffee by adding your Anthropic API key.")
+                    Text("Add an Anthropic API key in Settings for origin notes and a starting AeroPress recipe.")
                         .font(.subheadline)
                         .foregroundStyle(Color(.secondaryLabel))
-                    Button("Add API key", systemImage: "key") { showingSettings = true }
+                    Button("Open Settings", systemImage: "gearshape") { showingSettings = true }
                         .buttonStyle(.borderless)
                 }
                 .padding(.vertical, 2)
@@ -64,52 +65,13 @@ struct CoffeeGuideSections: View {
                             .font(.subheadline)
                             .foregroundStyle(Color(.secondaryLabel))
                     }
-                    Button("Write guide", systemImage: "sparkles") { Task { await generate() } }
-                        .buttonStyle(.borderless)
+                    Button("Generate coffee guide", systemImage: "arrow.clockwise") {
+                        Task { await generate() }
+                    }
+                    .buttonStyle(.borderless)
                 }
                 .padding(.vertical, 2)
             }
-        }
-    }
-
-    /// One row above both guide sections, so it's clear Regenerate rewrites the whole guide.
-    private var guideHeaderSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                Image(systemName: "sparkles")
-                    .font(.title3)
-                    .foregroundStyle(Color.accentColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Coffee guide").font(.headline)
-                    if let date = coffee.guideGeneratedAt {
-                        Text("Written by Claude · \(date.formatted(.dateTime.day().month()))")
-                            .lineLimit(1)
-                            .font(.caption)
-                            .foregroundStyle(Color(.secondaryLabel))
-                    }
-                }
-                Spacer()
-                Button {
-                    Task { await generate() }
-                } label: {
-                    if isGenerating {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.clockwise")
-                            Text("Regenerate")
-                        }
-                        .lineLimit(1)
-                    }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .fixedSize(horizontal: true, vertical: false)
-                .disabled(isGenerating || !hasKey)
-            }
-            .padding(.vertical, 2)
-        } footer: {
-            footer
         }
     }
 
@@ -127,8 +89,39 @@ struct CoffeeGuideSections: View {
                 }
                 .padding(.vertical, 6)
             }
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         } header: {
-            Text("About this coffee")
+            HStack {
+                Text("About this coffee")
+                Spacer()
+                if hasKey {
+                    Button {
+                        Task { await generate() }
+                    } label: {
+                        if isGenerating {
+                            ProgressView()
+                                .controlSize(.mini)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(coffee.guideIsOutdated ? Color.accentColor : Color(.secondaryLabel))
+                    .disabled(isGenerating)
+                    .accessibilityLabel("Refresh coffee guide")
+                }
+            }
+        } footer: {
+            if coffee.guideIsOutdated {
+                Text("Bag details changed since this guide was created. Tap refresh to update.")
+            } else if isGenerating {
+                Text("Updating coffee notes and recipe…")
+            }
         }
     }
 
@@ -145,6 +138,7 @@ struct CoffeeGuideSections: View {
                 if recipe.inverted { pill("Inverted") }
             }
             .padding(.vertical, 4)
+
             LabeledContent("Grind", value: recipe.grind)
 
             if !recipe.technique.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -157,58 +151,45 @@ struct CoffeeGuideSections: View {
 
             Text(guide.approach)
                 .font(.subheadline)
+                .foregroundStyle(.secondary)
                 .padding(.vertical, 2)
 
             if !guide.reasons.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(guide.reasons, id: \.self) { reason in
-                        VStack(alignment: .leading, spacing: 2) {
-                            (Text(reason.setting).fontWeight(.semibold) + Text("  ") + Text(reason.choice))
-                                .font(.subheadline)
-                            Text(reason.why)
-                                .font(.subheadline)
-                                .foregroundStyle(Color(.secondaryLabel))
+                DisclosureGroup("Why these settings", isExpanded: $showingReasons) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(guide.reasons, id: \.self) { reason in
+                            VStack(alignment: .leading, spacing: 2) {
+                                (Text(reason.setting).fontWeight(.semibold) + Text("  ") + Text(reason.choice))
+                                    .font(.subheadline)
+                                Text(reason.why)
+                                    .font(.subheadline)
+                                    .foregroundStyle(Color(.secondaryLabel))
+                            }
                         }
                     }
+                    .padding(.vertical, 4)
                 }
-                .padding(.vertical, 4)
             }
 
             if !guide.adjustments.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("If your cup is…")
-                        .font(.subheadline.weight(.semibold))
-                    ForEach(guide.adjustments, id: \.self) { adjustment in
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(adjustment.problem).font(.subheadline.weight(.medium))
-                            Text(adjustment.fix)
-                                .font(.subheadline)
-                                .foregroundStyle(Color(.secondaryLabel))
+                DisclosureGroup("Troubleshooting", isExpanded: $showingAdjustments) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(guide.adjustments, id: \.self) { adjustment in
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(adjustment.problem).font(.subheadline.weight(.medium))
+                                Text(adjustment.fix)
+                                    .font(.subheadline)
+                                    .foregroundStyle(Color(.secondaryLabel))
+                            }
                         }
                     }
+                    .padding(.vertical, 4)
                 }
-                .padding(.vertical, 4)
             }
         } header: {
             Text("How to brew it")
         } footer: {
-            Text("New cups of this coffee start from this recipe until you've logged one.")
-        }
-    }
-
-    @ViewBuilder
-    private var footer: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let errorMessage {
-                Text(errorMessage)
-            }
-            if coffee.guideIsOutdated {
-                Text("The bag's details changed since this was written. Regenerate to update it.")
-            } else if isGenerating {
-                Text("Rewriting the summary and recipe…")
-            } else {
-                Text("The summary and recipe below, written from the bag's details. It can get small details wrong.")
-            }
+            Text("New cups start from this recipe until you've logged one.")
         }
     }
 

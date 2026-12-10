@@ -40,7 +40,9 @@ enum SampleData {
                 (13, 4, ["Bergamot", "Honey", "Peach"]),
             ]),
         ]
-        for (coffee, cups) in extras {
+        for (index, (coffee, cups)) in extras.enumerated() {
+            if index == 2 { coffee.isFinished = true }
+            coffee.roastDate = .now.addingTimeInterval(-86_400 * Double(7 + index * 6))
             context.insert(coffee)
             for (daysAgo, rating, notes) in cups {
                 let cup = Tasting(date: .now.addingTimeInterval(-86_400 * Double(daysAgo)))
@@ -99,6 +101,7 @@ enum SampleData {
         ethiopia.roastLevel = .light
         ethiopia.roasterNotes = ["Blueberry", "Jasmine", "Milk chocolate"]
         ethiopia.altitude = "1,950–2,200 masl"
+        ethiopia.roastDate = .now.addingTimeInterval(-86_400 * 11)
         ethiopia.setGuide(sampleGuide)
         context.insert(ethiopia)
 
@@ -108,14 +111,29 @@ enum SampleData {
         colombia.process = .washed
         colombia.roastLevel = .mediumLight
         colombia.roasterNotes = ["Red apple", "Caramel", "Orange"]
+        colombia.roastDate = .now.addingTimeInterval(-86_400 * 18)
         colombia.addedAt = .now.addingTimeInterval(-86_400 * 14)
+        colombia.isFinished = true
         context.insert(colombia)
+
+        let freshBag = Coffee(name: "Finca El Paraíso", roaster: "Northside", origin: "Colombia")
+        freshBag.region = "Cauca"
+        freshBag.variety = "Pink Bourbon"
+        freshBag.process = .honey
+        freshBag.roastLevel = .light
+        freshBag.roasterNotes = ["Peach", "Jasmine", "Honey"]
+        freshBag.roastDate = .now.addingTimeInterval(-86_400 * 6)
+        context.insert(freshBag)
 
         let cup1 = Tasting(date: .now.addingTimeInterval(-86_400))
         context.insert(cup1)
         cup1.coffee = ethiopia
         cup1.rating = 4
         cup1.flavorNotes = ["Blueberry", "Black tea", "Honey"]
+        cup1.acidity = 4
+        cup1.sweetness = 4
+        cup1.mouthfeel = 3
+        cup1.bitterness = 2
         cup1.comments = "Really jammy once it cooled down."
         cup1.wouldBuyAgain = true
 

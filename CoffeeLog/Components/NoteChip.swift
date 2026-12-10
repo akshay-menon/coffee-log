@@ -53,42 +53,86 @@ struct NoteChips: View {
     }
 }
 
-/// The roaster's notes, each marked as matched, close, or missed, with a line explaining close matches.
+/// The roaster's notes, each marked as matched, close, or missed, with an optional staggered reveal.
 struct RoasterComparison: View {
     let matches: [NoteMatch]
+    var animateReveal = true
+
+    @State private var revealedCount = 0
+    @State private var celebrateTrigger = false
 
     private var exactCount: Int { matches.filter { $0.level == .exact }.count }
     private var closeCount: Int { matches.filter { $0.level == .close }.count }
+    private var hitCount: Int { exactCount + closeCount }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(summary)
-                .font(.subheadline)
-                .foregroundStyle(Color(.secondaryLabel))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                if hitCount > 0 {
+                    Image(systemName: exactCount == matches.count ? "checkmark.seal.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(Color.accentColor)
+                        .font(.subheadline)
+                }
+                Text(headline)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(hitCount > 0 ? Color.primary : Color(.secondaryLabel))
+            }
+
             FlowLayout(spacing: 6) {
-                ForEach(matches) { match in
+                ForEach(Array(matches.enumerated()), id: \.element.id) { index, match in
+                    let isVisible = !animateReveal || index < revealedCount
                     NoteChip(note: match.producerNote, match: match.level)
+                        .opacity(isVisible ? 1 : 0)
+                        .scaleEffect(isVisible ? 1 : 0.85)
+                        .animation(.spring(response: 0.35, dampingFraction: 0.72), value: revealedCount)
                 }
             }
+
             let close = matches.filter { $0.level == .close }
             if !close.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     ForEach(close) { match in
-                        Text("\(match.producerNote) ≈ you said “\(match.because ?? "")”")
+                        Text("\(match.producerNote) ≈ you noticed “\(match.because ?? "")”")
                     }
                 }
                 .font(.caption)
                 .foregroundStyle(Color(.secondaryLabel))
             }
         }
+        .task(id: matches.count) {
+            guard animateReveal else {
+                revealedCount = matches.count
+                return
+            }
+            revealedCount = 0
+            for i in 1...max(matches.count, 1) {
+                try? await Task.sleep(for: .milliseconds(90))
+                revealedCount = i
+            }
+            if hitCount > 0 {
+                celebrateTrigger.toggle()
+            }
+        }
+        .sensoryFeedback(.success, trigger: celebrateTrigger)
     }
 
-    private var summary: String {
+    private var headline: String {
+        if matches.isEmpty { return "No roaster notes" }
         var parts: [String] = []
         if exactCount > 0 { parts.append("\(exactCount) exact") }
         if closeCount > 0 { parts.append("\(closeCount) close") }
-        let found = parts.isEmpty ? "No matches yet" : parts.joined(separator: ", ")
-        return "Roaster's notes · \(found) of \(matches.count)"
+        let detail = parts.joined(separator: ", ")
+
+        if exactCount == matches.count {
+            return "Spot on · \(detail) of \(matches.count)"
+        }
+        if exactCount > 0 {
+            return "Nice catch · \(detail) of \(matches.count)"
+        }
+        if closeCount > 0 {
+            return "In the ballpark · \(detail) of \(matches.count)"
+        }
+        return "Roaster's notes · 0 of \(matches.count) matched"
     }
 }
 

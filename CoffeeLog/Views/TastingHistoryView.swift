@@ -4,7 +4,6 @@ import SwiftUI
 struct TastingHistoryView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Tasting.date, order: .reverse) private var tastings: [Tasting]
-    @State private var editingTasting: Tasting?
 
     var body: some View {
         NavigationStack {
@@ -18,22 +17,17 @@ struct TastingHistoryView: View {
                 } else {
                     List {
                         ForEach(tastings) { tasting in
-                            Button {
-                                editingTasting = tasting
-                            } label: {
+                            NavigationLink(value: tasting) {
                                 TastingRow(tasting: tasting)
                             }
-                            .buttonStyle(.plain)
                         }
                         .onDelete(perform: delete)
                     }
                 }
             }
             .navigationTitle("Cups")
-            .sheet(item: $editingTasting) { tasting in
-                if let coffee = tasting.coffee {
-                    TastingEditView(coffee: coffee, tasting: tasting)
-                }
+            .navigationDestination(for: Tasting.self) { tasting in
+                TastingDetailView(tasting: tasting)
             }
         }
     }

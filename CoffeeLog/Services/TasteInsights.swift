@@ -26,6 +26,29 @@ struct TasteInsights {
         var id: String { note }
     }
 
+    struct FamilyAccuracy: Identifiable {
+        let name: String
+        let color: Color
+        let hits: Int
+        let total: Int
+        var id: String { name }
+        var rate: Double { total > 0 ? Double(hits) / Double(total) : 0 }
+    }
+
+    struct PalateProgress {
+        let evaluatedCups: Int
+        let totalProducerNotes: Int
+        let exactHits: Int
+        let closeHits: Int
+        let strongFamilies: [FamilyAccuracy]
+        let missedNotes: [NoteCount]
+
+        var hitCount: Int { exactHits + closeHits }
+        var matchRate: Double {
+            totalProducerNotes > 0 ? Double(hitCount) / Double(totalProducerNotes) : 0
+        }
+    }
+
     let coffeeCount: Int
     let cupCount: Int
     let averageRating: Double?
@@ -37,6 +60,8 @@ struct TasteInsights {
     let families: [FamilyStat]
     /// Notes that show up in cups you rated 4★ or more, most frequent first.
     let favoriteNotes: [NoteCount]
+    /// How accurately you're spotting producer notes across cups.
+    let palateProgress: PalateProgress?
 
     init(coffees: [Coffee], families vocabulary: [FlavorCategory] = FlavorWheel.categories) {
         let tastings = coffees.flatMap { $0.tastings ?? [] }
@@ -89,6 +114,68 @@ struct TasteInsights {
             .sorted { ($0.count, $1.note) > ($1.count, $0.note) }
             .prefix(10)
             .map { $0 }
+
+        // Palate progress: how often you spot producer notes (exact or same family).
+        var evaluatedCups = 0
+        var totalProducerNotes = 0
+        var exactHits = 0
+        var closeHits = 0
+        var familyStats: [String: (hits: Int, total: Int)] = [:]
+        var missedCounts: [String: Int] = [:]
+
+        for tasting in tastings {
+            guard let producerNotes = tasting.coffee?.roasterNotes, !producerNotes.isEmpty else { continue }
+            guard !tasting.flavorNotes.isEmpty || !tasting.tastingDescription.isEmpty else { continue }
+            evaluatedCups += 1
+            let matches = NoteMatcher.match(
+                producerNotes: producerNotes,
+                yourNotes: tasting.flavorNotes,
+                description: tasting.tastingDescription,
+                families: vocabulary
+            )
+            for match in matches {
+                totalProducerNotes += 1
+                let isHit = match.level != .none
+                if match.level == .exact { exactHits += 1 }
+                if match.level == .close { closeHits += 1 }
+                if let family = NoteMatcher.family(of: match.producerNote, in: vocabulary) {
+                    var current = familyStats[family.name] ?? (0, 0)
+                    current.total += 1
+                    if isHit { current.hits += 1 }
+                    familyStats[family.name] = current
+                }
+                if !isHit {
+                    missedCounts[match.producerNote, default: 0] += 1
+                }
+            }
+        }
+
+        if evaluatedCups > 0, totalProducerNotes > 0 {
+            let strong = vocabulary.compactMap { family -> FamilyAccuracy? in
+                guard let stat = familyStats[family.name], stat.hits > 0 else { return nil }
+                return FamilyAccuracy(name: family.name, color: family.color, hits: stat.hits, total: stat.total)
+            }
+            .sorted { ($0.rate, $0.hits) > ($1.rate, $1.hits) }
+            .prefix(4)
+            .map { $0 }
+
+            let missed = missedCounts
+                .map { NoteCount(note: $0.key, count: $0.value) }
+                .sorted { ($0.count, $1.note) > ($1.count, $0.note) }
+                .prefix(6)
+                .map { $0 }
+
+            palateProgress = PalateProgress(
+                evaluatedCups: evaluatedCups,
+                totalProducerNotes: totalProducerNotes,
+                exactHits: exactHits,
+                closeHits: closeHits,
+                strongFamilies: strong,
+                missedNotes: missed
+            )
+        } else {
+            palateProgress = nil
+        }
     }
 
     /// Average of the ratings that were actually given (0 means unrated).

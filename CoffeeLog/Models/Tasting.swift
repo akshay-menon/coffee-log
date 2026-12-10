@@ -15,11 +15,11 @@ final class Tasting {
     /// The tasting-coach conversation for this cup, if one was used (JSON-encoded `[CoachLine]`).
     var coachTranscript: Data?
 
-    // Sensory scores, 1–5.
-    var acidity: Int = 3
-    var sweetness: Int = 3
-    var mouthfeel: Int = 3
-    var bitterness: Int = 3
+    // Sensory scores: 0 = not scored, otherwise 1–5.
+    var acidity: Int = 0
+    var sweetness: Int = 0
+    var mouthfeel: Int = 0
+    var bitterness: Int = 0
 
     // AeroPress recipe.
     var doseGrams: Double = 15
@@ -65,4 +65,8 @@ final class Tasting {
     }
 
     var hasRoasterMatches: Bool { roasterMatches.contains { $0.level != .none } }
+
+    var hasSensoryScores: Bool {
+        acidity > 0 || sweetness > 0 || mouthfeel > 0 || bitterness > 0
+    }
 }

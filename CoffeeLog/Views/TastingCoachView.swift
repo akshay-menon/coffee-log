@@ -1,8 +1,8 @@
 import SwiftData
 import SwiftUI
 
-/// A guided tasting with Claude: it asks one question at a time and you answer by tapping,
-/// speaking or typing. "Use these notes" hands the notes, a summary and the transcript back.
+/// A calm, card-based guided tasting: one focused prompt at a time, answered by tapping
+/// an option, speaking, or typing. "Use these notes" hands the notes, summary, and transcript back.
 struct TastingCoachView: View {
     struct Result {
         var notes: [String]
@@ -19,6 +19,8 @@ struct TastingCoachView: View {
     @State private var input = ""
     @State private var hasKey = APIKeyStore.current != nil
     @State private var showingSettings = false
+    @State private var showingTranscript = false
+    @State private var optionTapCount = 0
     @FocusState private var inputFocused: Bool
 
     init(context: CoachContext, onFinish: @escaping (Result) -> Void) {
@@ -26,30 +28,48 @@ struct TastingCoachView: View {
         _session = State(initialValue: TastingCoachSession(context: context))
     }
 
+    private var questionNumber: Int {
+        session.lines.filter { $0.role == .coach }.count
+    }
+
+    private var currentPrompt: CoachLine? {
+        session.lines.last { $0.role == .coach }
+    }
+
+    private var lastAnswer: CoachLine? {
+        session.lines.last { $0.role == .taster }
+    }
+
     var body: some View {
         NavigationStack {
             Group {
                 if hasKey {
-                    conversation
+                    guidedStage
                 } else {
                     ContentUnavailableView {
                         Label("Add your API key", systemImage: "key")
                     } description: {
-                        Text("The tasting coach uses Claude. Add your Anthropic API key in Settings to use it.")
+                        Text("Guided tasting uses your Anthropic API key. Add it in Settings to get started.")
                     } actions: {
                         Button("Open Settings") { showingSettings = true }
                             .buttonStyle(.borderedProminent)
                     }
                 }
             }
-            .navigationTitle("Taste with Claude")
+            .navigationTitle("Guided tasting")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
-                if !session.notes.isEmpty && !session.isDone {
-                    ToolbarItem(placement: .confirmationAction) {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if session.lines.count > 1 {
+                        Button("History", systemImage: "text.alignleft") {
+                            showingTranscript = true
+                        }
+                        .accessibilityLabel("View tasting transcript")
+                    }
+                    if !session.notes.isEmpty && !session.isDone {
                         Button("Finish") { Task { await session.finish() } }
                             .disabled(session.isThinking)
                     }
@@ -61,13 +81,15 @@ struct TastingCoachView: View {
             }) {
                 SettingsView()
             }
+            .sheet(isPresented: $showingTranscript) {
+                TranscriptSheet(lines: session.lines)
+            }
         }
         .task { if hasKey { await session.start() } }
         .onChange(of: recorder.transcript) { _, text in
             if recorder.isRecording { input = text }
         }
         .onChange(of: recorder.isRecording) { wasRecording, isRecording in
-            // Finishing a spoken answer sends it.
             if wasRecording && !isRecording {
                 input = recorder.transcript
                 send(input)
@@ -77,137 +99,199 @@ struct TastingCoachView: View {
             if phase != .active { recorder.stop() }
         }
         .onDisappear { recorder.cancel() }
+        .sensoryFeedback(.impact(weight: .light), trigger: optionTapCount)
     }
 
-    // MARK: - Conversation
+    // MARK: - Stage
 
-    private var conversation: some View {
+    private var guidedStage: some View {
         VStack(spacing: 0) {
-            if !session.notes.isEmpty {
-                foundNotes
+            if !session.notes.isEmpty && !session.isDone {
+                foundNotesBar
                 Divider()
             }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        ForEach(session.lines) { line in
-                            bubble(line).id(line.id)
-                        }
-                        if session.isThinking {
-                            HStack(spacing: 8) {
-                                ProgressView()
-                                Text(session.hasStarted && session.lines.isEmpty ? "Getting started…" : "Thinking…")
-                                    .font(.subheadline)
-                                    .foregroundStyle(Color(.secondaryLabel))
-                            }
-                            .id("thinking")
-                        }
-                        if let error = session.errorMessage {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(error)
-                                    .font(.subheadline)
-                                    .foregroundStyle(Color(.secondaryLabel))
-                                Button("Try again", systemImage: "arrow.clockwise") {
-                                    Task { await session.retry() }
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                            }
-                            .id("error")
-                        }
-                        if session.isDone {
-                            doneCard.id("done")
-                        }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if session.isDone {
+                        doneView
+                    } else {
+                        activePromptView
                     }
-                    .padding()
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: session.lines.count) { scrollToEnd(proxy) }
-                .onChange(of: session.isThinking) { scrollToEnd(proxy) }
-                .onChange(of: session.isDone) { scrollToEnd(proxy) }
+                .padding(20)
             }
+            .scrollDismissesKeyboard(.interactively)
+
             if !session.isDone {
                 Divider()
-                answerArea
+                inputBar
             }
         }
     }
 
-    private var foundNotes: some View {
+    private var foundNotesBar: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Found so far")
+            Text("Notes so far")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(Color(.secondaryLabel))
+                .foregroundStyle(.secondary)
             NoteChips(notes: session.notes)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+        .background(Color(.secondarySystemBackground).opacity(0.6))
     }
 
     @ViewBuilder
-    private func bubble(_ line: CoachLine) -> some View {
-        switch line.role {
-        case .coach:
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "sparkles")
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.top, 2)
-                Text(line.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+    private var activePromptView: some View {
+        if questionNumber > 0 {
+            HStack(spacing: 8) {
+                Text("Step \(questionNumber)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                ProgressView(value: min(Double(questionNumber) / 8.0, 1.0))
+                    .tint(Color.accentColor)
+                    .frame(maxWidth: 100)
+                Spacer()
             }
-        case .taster:
-            HStack {
-                Spacer(minLength: 48)
-                Text(line.text)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 16))
+        }
+
+        if let lastAnswer, session.isThinking || currentPrompt != nil {
+            Text("You: “\(lastAnswer.text)”")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+
+        if session.isThinking {
+            VStack(alignment: .leading, spacing: 12) {
+                ProgressView()
+                Text(questionNumber == 0 ? "Starting your tasting…" : "Preparing next prompt…")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+            .transition(.opacity)
+        } else if let prompt = currentPrompt {
+            Text(prompt.text)
+                .font(.title3.weight(.medium))
+                .lineSpacing(4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+                .id(prompt.id)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+        }
+
+        if let error = session.errorMessage {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(error)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Button("Try again", systemImage: "arrow.clockwise") {
+                    Task { await session.retry() }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+
+        if !session.options.isEmpty && !session.isThinking && !recorder.isRecording {
+            VStack(spacing: 10) {
+                ForEach(session.options, id: \.self) { option in
+                    Button {
+                        optionTapCount += 1
+                        send(option)
+                    } label: {
+                        HStack {
+                            Text(option)
+                                .font(.body.weight(.medium))
+                                .multilineTextAlignment(.leading)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 14)
+                        .frame(maxWidth: .infinity)
+                        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .transition(.opacity)
         }
     }
 
-    private var doneCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if !session.summary.isEmpty {
-                Text(session.summary)
-                    .font(.subheadline)
-                    .foregroundStyle(Color(.secondaryLabel))
+    private var doneView: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Tasting complete")
+                    .font(.title2.weight(.semibold))
+                if let closing = currentPrompt {
+                    Text(closing.text)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
             }
+
+            if !session.notes.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Notes you found")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    NoteChips(notes: session.notes)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+            }
+
+            if !session.summary.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Your description")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(session.summary)
+                        .font(.body)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+            }
+
             Button {
                 onFinish(.init(notes: session.notes, summary: session.summary, transcript: session.transcriptData))
                 dismiss()
             } label: {
                 Label("Use these notes", systemImage: "checkmark")
                     .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 48)
             }
             .buttonStyle(.borderedProminent)
         }
-        .padding()
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    // MARK: - Answering
+    // MARK: - Input bar
 
-    private var answerArea: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !session.options.isEmpty && !recorder.isRecording {
-                FlowLayout(spacing: 8) {
-                    ForEach(session.options, id: \.self) { option in
-                        Button(option) { send(option) }
-                            .buttonStyle(.bordered)
-                    }
-                }
-                .disabled(session.isThinking)
-            }
+    private var inputBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                TextField(recorder.isRecording ? "Listening…" : "Or say it in your own words", text: $input, axis: .vertical)
-                    .lineLimit(1...4)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($inputFocused)
-                    .disabled(recorder.isRecording)
-                    .onSubmit { send(input) }
+                TextField(
+                    recorder.isRecording ? "Listening…" : "Or describe in your own words",
+                    text: $input,
+                    axis: .vertical
+                )
+                .lineLimit(1...4)
+                .textFieldStyle(.roundedBorder)
+                .focused($inputFocused)
+                .disabled(recorder.isRecording)
+                .onSubmit { send(input) }
+
                 if input.trimmingCharacters(in: .whitespaces).isEmpty || recorder.isRecording {
                     Button(action: toggleRecording) {
                         Image(systemName: recorder.isRecording ? "stop.fill" : "mic.fill")
@@ -216,6 +300,7 @@ struct TastingCoachView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(recorder.isRecording ? Color.red : Color.accentColor)
+                    .clipShape(Circle())
                     .disabled(recorder.isPreparing || recorder.isFinishing)
                     .accessibilityLabel(recorder.isRecording ? "Stop and send" : "Answer by voice")
                 } else {
@@ -225,15 +310,20 @@ struct TastingCoachView: View {
                             .frame(width: 44, height: 44)
                     }
                     .buttonStyle(.borderedProminent)
+                    .clipShape(Circle())
                     .accessibilityLabel("Send")
                 }
             }
             .disabled(session.isThinking || !session.hasStarted)
+
             if let error = recorder.errorMessage {
-                Text(error).font(.caption).foregroundStyle(Color(.secondaryLabel))
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
-        .padding()
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
     private func toggleRecording() {
@@ -250,19 +340,39 @@ struct TastingCoachView: View {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         input = ""
+        inputFocused = false
+        withAnimation(.snappy) {
+            // Animation wraps state updates inside session.answer via observation
+        }
         Task { await session.answer(trimmed) }
     }
+}
 
-    private func scrollToEnd(_ proxy: ScrollViewProxy) {
-        withAnimation {
-            if session.isDone {
-                proxy.scrollTo("done", anchor: .bottom)
-            } else if session.isThinking {
-                proxy.scrollTo("thinking", anchor: .bottom)
-            } else if let last = session.lines.last {
-                proxy.scrollTo(last.id, anchor: .bottom)
+private struct TranscriptSheet: View {
+    let lines: [CoachLine]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List(lines) { line in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(line.role == .coach ? "Guide" : "You")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(line.role == .coach ? Color.secondary : Color.accentColor)
+                    Text(line.text)
+                        .font(.subheadline)
+                }
+                .padding(.vertical, 2)
+            }
+            .navigationTitle("Tasting transcript")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
             }
         }
+        .presentationDetents([.medium, .large])
     }
 }
 

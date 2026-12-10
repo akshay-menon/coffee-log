@@ -35,41 +35,93 @@ struct NotesField: View {
     }
 }
 
-/// Flavor-wheel grid grouped by category, plus custom notes.
+/// Two-step flavor-wheel picker with search: pick a family to expand its notes,
+/// or search across all notes and add custom ones directly.
 struct NotePickerView: View {
     let title: String
     @Binding var selection: [String]
     @Environment(\.dismiss) private var dismiss
+
+    @State private var searchText = ""
+    @State private var expandedFamilies: Set<String> = []
     @State private var customNote = ""
+
+    private var trimmedSearch: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     private var trimmedCustom: String {
         customNote.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var searchMatches: [String] {
+        guard !trimmedSearch.isEmpty else { return [] }
+        let query = trimmedSearch.lowercased()
+        var results: [String] = []
+        for category in FlavorWheel.categories {
+            let familyMatches = category.name.lowercased().contains(query)
+                || category.keywords.contains { $0.lowercased().contains(query) }
+            for note in category.notes {
+                if familyMatches || note.lowercased().contains(query) {
+                    results.append(note)
+                }
+            }
+        }
+        return results
     }
 
     var body: some View {
         NavigationStack {
             List {
                 if !selection.isEmpty {
-                    Section("Selected") {
+                    Section {
                         chipGrid(selection)
+                    } header: {
+                        HStack {
+                            Text("Selected (\(selection.count))")
+                            Spacer()
+                            Button("Clear") {
+                                withAnimation(.snappy) { selection.removeAll() }
+                            }
+                            .font(.caption.weight(.medium))
+                            .textCase(nil)
+                        }
                     }
                 }
 
-                Section("Add your own") {
-                    HStack {
-                        TextField("e.g. Lemon curd", text: $customNote)
-                            .onSubmit(addCustom)
-                        Button("Add", action: addCustom)
-                            .disabled(trimmedCustom.isEmpty)
+                if trimmedSearch.isEmpty {
+                    Section("Flavor families") {
+                        ForEach(FlavorWheel.categories) { category in
+                            familyRow(category)
+                        }
                     }
-                }
 
-                ForEach(FlavorWheel.categories) { category in
-                    Section(category.name) {
-                        chipGrid(category.notes)
+                    Section("Add your own") {
+                        HStack {
+                            TextField("e.g. Lemon curd", text: $customNote)
+                                .onSubmit(addCustom)
+                            Button("Add", action: addCustom)
+                                .disabled(trimmedCustom.isEmpty)
+                        }
+                    }
+                } else {
+                    Section("Matching notes") {
+                        if !searchMatches.isEmpty {
+                            chipGrid(searchMatches)
+                        }
+                        if !isSelected(trimmedSearch) {
+                            Button {
+                                addNotes(from: trimmedSearch)
+                                searchText = ""
+                            } label: {
+                                Label("Add “\(trimmedSearch)”", systemImage: "plus.circle.fill")
+                                    .font(.subheadline.weight(.medium))
+                            }
+                        }
                     }
                 }
             }
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search or add a flavor")
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -77,14 +129,61 @@ struct NotePickerView: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .sensoryFeedback(.impact(weight: .light), trigger: selection.count)
         }
+    }
+
+    private func familyRow(_ category: FlavorCategory) -> some View {
+        let isExpanded = expandedFamilies.contains(category.id)
+        let selectedInFamily = category.notes.filter { isSelected($0) }.count
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.snappy) {
+                    if isExpanded {
+                        expandedFamilies.remove(category.id)
+                    } else {
+                        expandedFamilies.insert(category.id)
+                    }
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Circle()
+                        .fill(category.color)
+                        .frame(width: 12, height: 12)
+                    Text(category.name)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    if selectedInFamily > 0 {
+                        Text("\(selectedInFamily)")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(category.color.opacity(0.2), in: Capsule())
+                            .foregroundStyle(.primary)
+                    }
+                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                chipGrid(category.notes)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(.vertical, 2)
     }
 
     private func chipGrid(_ notes: [String]) -> some View {
         FlowLayout(spacing: 8) {
             ForEach(notes, id: \.self) { note in
                 Button {
-                    toggle(note)
+                    withAnimation(.snappy) { toggle(note) }
                 } label: {
                     NoteChip(note: note, isSelected: isSelected(note))
                 }
@@ -107,11 +206,14 @@ struct NotePickerView: View {
     }
 
     private func addCustom() {
-        // "Strawberry, pecan" adds two notes.
-        for note in NoteText.split(trimmedCustom) where !isSelected(note) {
+        addNotes(from: trimmedCustom)
+        customNote = ""
+    }
+
+    private func addNotes(from text: String) {
+        for note in NoteText.split(text) where !isSelected(note) {
             selection.append(note)
         }
-        customNote = ""
     }
 }
 

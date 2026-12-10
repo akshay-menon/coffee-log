@@ -16,6 +16,7 @@ final class Coffee {
     var roasterNotes: [String] = []
     var roastDate: Date?
     var addedAt: Date = Date.now
+    var isFinished: Bool = false
     @Attribute(.externalStorage) var photoData: Data?
 
     /// Claude-written guide (JSON-encoded `CoffeeGuide`), and the bag details it was written from.
@@ -116,5 +117,23 @@ final class Coffee {
         let ratings = (tastings ?? []).map(\.rating).filter { $0 > 0 }
         guard !ratings.isEmpty else { return nil }
         return Double(ratings.reduce(0, +)) / Double(ratings.count)
+    }
+
+    /// Days elapsed since `roastDate`, or nil if no roast date is set (or it's in the future).
+    var daysSinceRoast: Int? {
+        guard let roastDate else { return nil }
+        let cal = Calendar.current
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: roastDate), to: cal.startOfDay(for: .now)).day
+        guard let days, days >= 0 else { return nil }
+        return days
+    }
+
+    var freshnessLabel: String? {
+        guard let days = daysSinceRoast else { return nil }
+        switch days {
+        case 0: return "Roasted today"
+        case 1: return "1 day off roast"
+        default: return "\(days) days off roast"
+        }
     }
 }
