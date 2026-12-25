@@ -38,7 +38,7 @@ enum CoffeeGuideGenerator {
         """
 
     static func generate(for coffee: Coffee) async throws -> CoffeeGuide {
-        guard let key = APIKeyStore.current else { throw ClaudeError.missingKey }
+        guard let key = await APIKeyStore.load() else { throw ClaudeError.missingKey }
         let prompt = "Write a guide for this coffee. " + context(for: coffee, cups: 5)
         let json = try await ClaudeClient(apiKey: key).structuredResponse(
             system: system,

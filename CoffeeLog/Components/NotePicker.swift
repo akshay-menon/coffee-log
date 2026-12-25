@@ -23,7 +23,7 @@ struct NotesField: View {
                 if notes.isEmpty {
                     Text("Tap to choose notes")
                         .font(.subheadline)
-                        .foregroundStyle(Color(.secondaryLabel))
+                        .foregroundStyle(Color.secondaryInk)
                 } else {
                     NoteChips(notes: notes)
                 }
@@ -35,7 +35,7 @@ struct NotesField: View {
     }
 }
 
-/// Two-step flavor-wheel picker with search: pick a family to expand its notes,
+/// Two-step flavor-wheel picker with search: pick a family to browse its notes,
 /// or search across all notes and add custom ones directly.
 struct NotePickerView: View {
     let title: String
@@ -43,7 +43,9 @@ struct NotePickerView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var searchText = ""
-    @State private var expandedFamilies: Set<String> = []
+    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .headline) private var titleHeight: CGFloat = 42
+    @State private var family: String?
     @State private var customNote = ""
 
     private var trimmedSearch: String {
@@ -72,7 +74,7 @@ struct NotePickerView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            PrintList {
                 if !selection.isEmpty {
                     Section {
                         chipGrid(selection)
@@ -90,13 +92,18 @@ struct NotePickerView: View {
                 }
 
                 if trimmedSearch.isEmpty {
-                    Section("Flavor families") {
-                        ForEach(FlavorWheel.categories) { category in
-                            familyRow(category)
+                    Section(header: PrintHeading("Flavor families")) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8),
+                                                 count: type >= .xxLarge ? 1 : 2), spacing: 8) {
+                            ForEach(FlavorWheel.categories) { category in
+                                familyTile(category)
+                            }
                         }
+                        .padding(.vertical, 4)
+                        .listRowSeparator(.hidden)
                     }
 
-                    Section("Add your own") {
+                    Section(header: PrintHeading("Add your own")) {
                         HStack {
                             TextField("e.g. Lemon curd", text: $customNote)
                                 .onSubmit(addCustom)
@@ -105,9 +112,10 @@ struct NotePickerView: View {
                         }
                     }
                 } else {
-                    Section("Matching notes") {
-                        if !searchMatches.isEmpty {
-                            chipGrid(searchMatches)
+                    Section(header: PrintHeading("Matching notes")) {
+                        let matches = searchMatches
+                        if !matches.isEmpty {
+                            chipGrid(matches)
                         }
                         if !isSelected(trimmedSearch) {
                             Button {
@@ -129,65 +137,91 @@ struct NotePickerView: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .sensoryFeedback(.impact(weight: .light), trigger: selection.count)
+            .navigationDestination(item: $family) { name in
+                if let category = FlavorWheel.categories.first(where: { $0.name == name }) {
+                    familyNotes(category)
+                }
+            }
         }
+        .sensoryFeedback(.impact(weight: .light), trigger: selection.count)
     }
 
-    private func familyRow(_ category: FlavorCategory) -> some View {
-        let isExpanded = expandedFamilies.contains(category.id)
-        let selectedInFamily = category.notes.filter { isSelected($0) }.count
-
-        return VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.snappy) {
-                    if isExpanded {
-                        expandedFamilies.remove(category.id)
-                    } else {
-                        expandedFamilies.insert(category.id)
+    private func familyTile(_ category: FlavorCategory) -> some View {
+        let print = BagPrint.family(category.name)
+        let count = category.notes.filter { isSelected($0) }.count
+        return Button {
+            family = category.name
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    PrintTile(style: print, size: 36)
+                    Spacer(minLength: 4)
+                    if count > 0 {
+                        Text("\(Image(systemName: "checkmark")) \(count)")
+                            .font(.caption.bold())
                     }
+                    Image(systemName: "arrow.up.right").font(.subheadline.bold())
                 }
-            } label: {
-                HStack(spacing: 12) {
-                    Circle()
-                        .fill(category.color)
-                        .frame(width: 12, height: 12)
-                    Text(category.name)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(.primary)
-                    Spacer()
-                    if selectedInFamily > 0 {
-                        Text("\(selectedInFamily)")
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(category.color.opacity(0.2), in: Capsule())
-                            .foregroundStyle(.primary)
-                    }
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
+                Text(category.name)
+                    .font(.headline).tracking(-0.4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: titleHeight, alignment: .topLeading)
             }
-            .buttonStyle(.plain)
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(.black)
+            .background(print.color)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(category.name)
+        .accessibilityValue(count == 0 ? "" : "\(count) selected")
+    }
 
-            if isExpanded {
-                chipGrid(category.notes)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+    private func familyNotes(_ category: FlavorCategory) -> some View {
+        let print = BagPrint.family(category.name)
+        return PrintList {
+            HStack(spacing: 14) {
+                PrintTile(style: print, size: 60)
+                Text(category.name).font(.title2.bold()).tracking(-0.7)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .foregroundStyle(.black)
+            .background(print.color)
+            .listRowSeparator(.hidden)
+            chipGrid(category.notes)
+            let otherNotes = selection.filter { selected in
+                !category.notes.contains { $0.caseInsensitiveCompare(selected) == .orderedSame }
+            }
+            if !otherNotes.isEmpty {
+                Section(header: PrintHeading("Other selected notes")) {
+                    chipGrid(otherNotes)
+                }
             }
         }
-        .padding(.vertical, 2)
+        .navigationTitle("Flavor notes")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
     }
 
     private func chipGrid(_ notes: [String]) -> some View {
         FlowLayout(spacing: 8) {
             ForEach(notes, id: \.self) { note in
+                let selected = isSelected(note)
                 Button {
                     withAnimation(.snappy) { toggle(note) }
                 } label: {
-                    NoteChip(note: note, isSelected: isSelected(note))
+                    NoteChip(note: note, isSelected: selected)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .padding(.vertical, 4)

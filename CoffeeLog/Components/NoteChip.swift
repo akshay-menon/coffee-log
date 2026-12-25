@@ -2,14 +2,14 @@ import SwiftUI
 import UIKit
 
 struct NoteChip: View {
+    @Environment(\.bagPrint) private var style
     let note: String
     var isSelected = false
     /// Exact matches get a solid outline and ✓, close ones a thinner outline and ≈, approximate ones a dashed outline and ~.
     var match: NoteMatchLevel = .none
 
     var body: some View {
-        let color = FlavorWheel.color(for: note)
-        let selectedText = FlavorWheel.category(for: note)?.usesDarkText == true ? Color.black : Color.white
+        let color = style.color
         HStack(spacing: 4) {
             switch match {
             case .exact:
@@ -21,21 +21,24 @@ struct NoteChip: View {
             case .none:
                 EmptyView()
             }
+            if isSelected {
+                Image(systemName: "checkmark").font(.caption.bold())
+            }
             Text(note)
         }
         .font(.subheadline)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(isSelected ? color : color.opacity(0.15), in: Capsule())
-        .foregroundStyle(isSelected ? selectedText : Color.primary)
+        .background(isSelected ? color : color.opacity(0.16))
+        .foregroundStyle(isSelected ? Color.black : Color.primary)
         .overlay {
             switch match {
             case .exact:
-                Capsule().strokeBorder(color, lineWidth: 1.5)
+                Rectangle().strokeBorder(Color.primary, lineWidth: 1.5)
             case .close:
-                Capsule().strokeBorder(color, lineWidth: 1)
+                Rectangle().strokeBorder(Color.primary, lineWidth: 1)
             case .approximate:
-                Capsule().strokeBorder(color, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                Rectangle().strokeBorder(Color.primary, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
             case .none:
                 EmptyView()
             }
@@ -78,7 +81,7 @@ struct RoasterComparison: View {
                 HStack(spacing: 6) {
                     if hitCount > 0 {
                         Image(systemName: NoteMatcher.score(matches) == 1 ? "checkmark.seal.fill" : "checkmark.circle.fill")
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(.tint)
                             .font(.subheadline)
                     }
                     Text(headline)
@@ -88,7 +91,7 @@ struct RoasterComparison: View {
                 if hitCount > 0 {
                     Text(breakdown)
                         .font(.caption)
-                        .foregroundStyle(Color(.secondaryLabel))
+                        .foregroundStyle(Color.secondaryInk)
                 }
             }
 
@@ -112,7 +115,7 @@ struct RoasterComparison: View {
                     }
                 }
                 .font(.caption)
-                .foregroundStyle(Color(.secondaryLabel))
+                .foregroundStyle(Color.secondaryInk)
             }
         }
         .task(id: matches.count) {

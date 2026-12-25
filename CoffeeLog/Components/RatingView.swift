@@ -6,7 +6,7 @@ struct RatingView: View {
     var maxRating = 5
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             ForEach(1...maxRating, id: \.self) { value in
                 Button {
                     withAnimation(.snappy) {
@@ -14,8 +14,10 @@ struct RatingView: View {
                     }
                 } label: {
                     Image(systemName: value <= rating ? "star.fill" : "star")
-                        .font(.title3)
-                        .foregroundStyle(value <= rating ? Color.orange : Color.secondary.opacity(0.6))
+                        .font(.title2)
+                        .foregroundStyle(Color.primary)
+                        .frame(minWidth: 44, maxWidth: .infinity, minHeight: 48)
+                        .contentShape(Rectangle())
                         .symbolEffect(.bounce, value: rating == value)
                 }
                 .buttonStyle(.plain)
@@ -32,37 +34,41 @@ struct SensoryScoreRow: View {
     let label: String
     @Binding var value: Int
 
+    @Environment(\.bagPrint) private var style
+
     var body: some View {
-        LabeledContent {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(label).font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(value == 0 ? "–" : "\(value) / 5")
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(Color.secondaryInk)
+            }
             HStack(spacing: 6) {
                 ForEach(1...5, id: \.self) { step in
                     Button {
-                        withAnimation(.snappy) {
-                            value = value == step ? 0 : step
-                        }
+                        value = value == step ? 0 : step
                     } label: {
-                        Capsule()
-                            .fill(step <= value ? Color.accentColor : Color(.tertiarySystemFill))
-                            .frame(width: 28, height: 14)
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(step <= value ? style.color : Color.primary.opacity(0.12))
+                            .frame(height: 16)
                             .overlay {
                                 if step == value {
-                                    Capsule().strokeBorder(Color.accentColor, lineWidth: 1)
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .strokeBorder(Color.primary, lineWidth: 1.5)
                                 }
                             }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(label) \(step) of 5")
                     .accessibilityAddTraits(step == value ? .isSelected : [])
                 }
-                Text(value > 0 ? "\(value)" : "–")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(value > 0 ? Color.primary : Color.secondary)
-                    .frame(width: 14, alignment: .trailing)
             }
-            .sensoryFeedback(.impact(weight: .light), trigger: value)
-        } label: {
-            Text(label)
         }
+        .sensoryFeedback(.impact(weight: .light), trigger: value)
     }
 }
 
@@ -74,7 +80,7 @@ struct StarsDisplay: View {
         HStack(spacing: 2) {
             ForEach(1...5, id: \.self) { value in
                 Image(systemName: value <= rating ? "star.fill" : "star")
-                    .foregroundStyle(value <= rating ? Color.orange : Color.secondary.opacity(0.5))
+                    .foregroundStyle(value <= rating ? Color.primary : Color.secondary)
             }
         }
         .font(.caption)

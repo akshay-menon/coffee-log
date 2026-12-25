@@ -49,16 +49,20 @@ nonisolated enum NoteMatcher {
         producerNotes: [String],
         yourNotes: [String],
         description: String,
-        families: [FlavorCategory] = FlavorWheel.categories
+        families: [FlavorCategory]? = nil
     ) -> [NoteMatch] {
+        guard !producerNotes.isEmpty else { return [] }
+        let wheel = families.map(Vocabulary.init) ?? coffeeWheel
         let candidates = yourNotes.map { Candidate(text: $0, isNote: true) }
-            + mentions(in: description, besides: yourNotes, producerNotes: producerNotes, families: families)
+            + mentions(in: description, besides: yourNotes, producerNotes: producerNotes, wheel: wheel)
                 .map { Candidate(text: $0, isNote: false) }
 
+        let inputs = candidates.map { Flavor($0.text, in: wheel) }
         var pairs: [(producer: Int, candidate: Int, level: NoteMatchLevel)] = []
         for (p, note) in producerNotes.enumerated() {
-            for (c, candidate) in candidates.enumerated() {
-                let level = nearness(note, candidate.text, in: families)
+            let producer = Flavor(note, in: wheel)
+            for (c, candidate) in inputs.enumerated() {
+                let level = nearness(producer, candidate)
                 if level > .none { pairs.append((p, c, level)) }
             }
         }
@@ -89,13 +93,18 @@ nonisolated enum NoteMatcher {
 
     /// How near two flavors are.
     static func nearness(
-        _ a: String, _ b: String, in families: [FlavorCategory] = FlavorWheel.categories
+        _ a: String, _ b: String, in families: [FlavorCategory]? = nil
     ) -> NoteMatchLevel {
-        let first = words(a), second = words(b)
+        let wheel = families.map(Vocabulary.init) ?? coffeeWheel
+        return nearness(Flavor(a, in: wheel), Flavor(b, in: wheel))
+    }
+
+    private static func nearness(_ a: Flavor, _ b: Flavor) -> NoteMatchLevel {
+        let first = a.tokens, second = b.tokens
         guard !first.isEmpty, !second.isEmpty else { return .none }
         if first == second { return .exact }
 
-        let placeA = place(first, in: families), placeB = place(second, in: families)
+        let placeA = a.place, placeB = b.place
         // Two different names from the wheel are never a misspelling of each other.
         if !(placeA?.isNamed == true && placeB?.isNamed == true), isMisspelling(first, second) { return .exact }
         if isVariety(first, second) { return .close }
@@ -107,8 +116,9 @@ nonisolated enum NoteMatcher {
 
     /// The family a note belongs to: by name on the wheel, or by family words inside a custom note
     /// ("Red berries" → Berry).
-    static func family(of note: String, in families: [FlavorCategory] = FlavorWheel.categories) -> FlavorCategory? {
-        place(words(note), in: families).map { families[$0.family] }
+    static func family(of note: String, in families: [FlavorCategory]? = nil) -> FlavorCategory? {
+        let wheel = families.map(Vocabulary.init) ?? coffeeWheel
+        return wheel.place(words(note)).map { wheel.families[$0.family] }
     }
 
     // MARK: - Nearness
@@ -125,23 +135,64 @@ nonisolated enum NoteMatcher {
         let isNamed: Bool
     }
 
-    /// The longest name or family word inside the note decides, so "Orange blossom" is floral, not citrus.
-    private static func place(_ note: [String], in families: [FlavorCategory]) -> Place? {
-        var best: (length: Int, place: Place)?
-        func consider(_ phrase: String, family: Int, group: Int?) {
-            let phrase = words(phrase)
-            guard phrase.count > (best?.length ?? 0), contains(note, phrase) else { return }
-            best = (phrase.count, Place(family: family, group: group, isNamed: group != nil && phrase == note))
+    private struct Flavor {
+        let tokens: [String]
+        let place: Place?
+
+        init(_ note: String, in wheel: Vocabulary) {
+            tokens = words(note)
+            place = wheel.place(tokens)
         }
-        for (f, family) in families.enumerated() {
-            for (g, group) in family.groups.enumerated() {
-                for name in group { consider(name, family: f, group: g) }
+    }
+
+    // Tokenize the static wheel once, rather than for every pair of notes in every cup.
+    private static let coffeeWheel = Vocabulary(FlavorWheel.categories)
+
+    private struct Vocabulary {
+        let families: [FlavorCategory]
+        let names: Set<[String]>
+        private let locations: [[String]: Place]
+        private let ordered: [[String]]
+
+        init(_ families: [FlavorCategory]) {
+            self.families = families
+            var index: [[String]: Place] = [:]
+            var phrases: [[String]] = []
+            func add(_ text: String, family: Int, group: Int?) {
+                let phrase = words(text)
+                guard !phrase.isEmpty, index[phrase] == nil else { return }
+                phrases.append(phrase)
+                index[phrase] = Place(family: family, group: group, isNamed: group != nil)
             }
+            for (f, family) in families.enumerated() {
+                for (g, group) in family.groups.enumerated() {
+                    for name in group { add(name, family: f, group: g) }
+                }
+            }
+            names = Set(phrases)
+            for (f, family) in families.enumerated() {
+                for keyword in family.keywords { add(keyword, family: f, group: nil) }
+            }
+            locations = index
+            // Stable sort retains the wheel's tie break for equally long phrases.
+            ordered = phrases.sorted { $0.count > $1.count }
         }
-        for (f, family) in families.enumerated() {
-            for keyword in family.keywords { consider(keyword, family: f, group: nil) }
+
+        func place(_ note: [String]) -> Place? {
+            if let exact = locations[note] { return exact }
+            guard note.count > 1,
+                  let phrase = ordered.first(where: { contains(note, $0) }),
+                  let match = locations[phrase] else { return nil }
+            return Place(family: match.family, group: match.group, isNamed: false)
         }
-        return best?.place
+
+        func phrases(in text: Set<String>, extra: Set<[String]>) -> [[String]] {
+            // Only scan phrases whose first word actually occurs in the description.
+            let relevant = ordered.filter { text.contains($0[0]) }
+            let custom = extra.filter { !$0.isEmpty && locations[$0] == nil && text.contains($0[0]) }
+            if custom.isEmpty { return relevant }
+            return (relevant + custom).sorted { $0.count > $1.count }
+        }
     }
 
     /// "Chocolate" and "Dark chocolate", or "Blueberry" and "Blueberry jam".
@@ -187,23 +238,24 @@ nonisolated enum NoteMatcher {
     /// Flavors mentioned in the description that aren't already among the notes. General words like "berry"
     /// are left out when a specific flavor from that family is there.
     private static func mentions(
-        in description: String, besides notes: [String], producerNotes: [String], families: [FlavorCategory]
+        in description: String, besides notes: [String], producerNotes: [String], wheel: Vocabulary
     ) -> [String] {
-        let names = Set((families.flatMap(\.notes) + producerNotes).map { words($0) })
-        let general = Set(families.flatMap(\.keywords).map { words($0) }).subtracting(names)
-        let phrases = (Array(names) + Array(general)).sorted { $0.count > $1.count }
-
+        guard !description.isEmpty else { return [] }
+        let extra = Set(producerNotes.map(words))
+        let names = wheel.names.union(extra)
         // Clause by clause, so in "not smoky, lots of blueberry" the "not" only covers smoky.
         let clauses = description.lowercased()
             .replacingOccurrences(of: "\\b(but|and|though)\\b", with: ",", options: .regularExpression)
             .components(separatedBy: CharacterSet(charactersIn: ".,;:!?\n()"))
+        let tokens = clauses.map(words)
+        let phrases = wheel.phrases(in: Set(tokens.joined()), extra: extra)
         var found: [[String]] = []
-        for clause in clauses.map({ words($0) }) {
+        for clause in tokens {
             var taken = Set<Int>()
             for phrase in phrases where !phrase.isEmpty && phrase.count <= clause.count {
                 for start in 0...(clause.count - phrase.count) {
                     let range = start..<(start + phrase.count)
-                    guard Array(clause[range]) == phrase, taken.isDisjoint(with: range) else { continue }
+                    guard clause[range].elementsEqual(phrase), taken.isDisjoint(with: range) else { continue }
                     taken.formUnion(range)
                     let isAbsent = clause[max(0, start - 4)..<start].contains(where: negations.contains)
                     if !isAbsent, !found.contains(phrase) { found.append(phrase) }
@@ -213,8 +265,8 @@ nonisolated enum NoteMatcher {
 
         let known = notes.map { words($0) }
         let specific = found.filter { names.contains($0) && !known.contains($0) }
-        let covered = Set((known + specific).compactMap { place($0, in: families)?.family })
-        let loose = found.filter { general.contains($0) && !covered.contains(place($0, in: families)?.family ?? -1) }
+        let covered = Set((known + specific).compactMap { wheel.place($0)?.family })
+        let loose = found.filter { !names.contains($0) && !covered.contains(wheel.place($0)?.family ?? -1) }
         return (specific + loose).map { $0.joined(separator: " ") }
     }
 
@@ -250,6 +302,6 @@ nonisolated enum NoteMatcher {
 
     private static func contains(_ text: [String], _ phrase: [String]) -> Bool {
         guard !phrase.isEmpty, phrase.count <= text.count else { return false }
-        return (0...(text.count - phrase.count)).contains { Array(text[$0..<($0 + phrase.count)]) == phrase }
+        return (0...(text.count - phrase.count)).contains { text[$0..<($0 + phrase.count)].elementsEqual(phrase) }
     }
 }

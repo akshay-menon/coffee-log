@@ -5,11 +5,11 @@ import UIKit
 /// each part is its own Section. Generates once when a coffee is first opened (with an API key set),
 /// then keeps it on the coffee until refreshed.
 struct CoffeeGuideSections: View {
+    @Environment(\.colorScheme) private var scheme
     let coffee: Coffee
 
-    @State private var isGenerating = false
-    @State private var errorMessage: String?
-    @State private var hasKey = APIKeyStore.current != nil
+    let page: CoffeePage
+    let loader: CoffeeGuideLoader
     @State private var showingSettings = false
     @State private var showingMore = false
     @State private var showingReasons = false
@@ -17,8 +17,8 @@ struct CoffeeGuideSections: View {
 
     var body: some View {
         if let guide = coffee.guide {
-            aboutSection(guide)
-            brewSection(guide)
+            if page == .about { aboutSection(guide) }
+            else { brewSection(guide) }
         } else {
             placeholderSection
         }
@@ -27,13 +27,10 @@ struct CoffeeGuideSections: View {
     // MARK: - Sections
 
     private var placeholderSection: some View {
-        Section("About this coffee") {
+        Section(header: PrintHeading(page == .about ? "About this coffee" : "How to brew it")) {
             placeholderRow
-                // Attached to the row: modifiers on whole List sections aren't reliably applied.
-                .task { await generateIfNeeded() }
                 .sheet(isPresented: $showingSettings, onDismiss: {
-                    hasKey = APIKeyStore.current != nil
-                    Task { await generateIfNeeded() }
+                    Task { await loader.prepare(coffee) }
                 }) {
                     SettingsView()
                 }
@@ -43,30 +40,30 @@ struct CoffeeGuideSections: View {
     @ViewBuilder
     private var placeholderRow: some View {
         Group {
-            if isGenerating {
+            if loader.isGenerating || loader.hasKey == nil {
                 HStack(spacing: 10) {
                     ProgressView()
                     Text("Preparing coffee notes and recipe…")
-                        .foregroundStyle(Color(.secondaryLabel))
+                        .foregroundStyle(Color.secondaryInk)
                 }
-            } else if !hasKey {
+            } else if loader.hasKey == false {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Add an Anthropic API key in Settings for origin notes and a starting AeroPress recipe.")
                         .font(.subheadline)
-                        .foregroundStyle(Color(.secondaryLabel))
+                        .foregroundStyle(Color.secondaryInk)
                     Button("Open Settings", systemImage: "gearshape") { showingSettings = true }
                         .buttonStyle(.borderless)
                 }
                 .padding(.vertical, 2)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    if let errorMessage {
+                    if let errorMessage = loader.errorMessage {
                         Text(errorMessage)
                             .font(.subheadline)
-                            .foregroundStyle(Color(.secondaryLabel))
+                            .foregroundStyle(Color.secondaryInk)
                     }
                     Button("Generate coffee guide", systemImage: "arrow.clockwise") {
-                        Task { await generate() }
+                        Task { await loader.generate(coffee) }
                     }
                     .buttonStyle(.borderless)
                 }
@@ -89,39 +86,49 @@ struct CoffeeGuideSections: View {
                 }
                 .padding(.vertical, 6)
             }
-            if let errorMessage {
+            if let errorMessage = loader.errorMessage {
                 Text(errorMessage)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondaryInk)
             }
         } header: {
-            HStack {
-                Text("About this coffee")
-                Spacer()
-                if hasKey {
-                    Button {
-                        Task { await generate() }
-                    } label: {
-                        if isGenerating {
-                            ProgressView()
-                                .controlSize(.mini)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.caption.weight(.semibold))
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(coffee.guideIsOutdated ? Color.accentColor : Color(.secondaryLabel))
-                    .disabled(isGenerating)
-                    .accessibilityLabel("Refresh coffee guide")
-                }
-            }
+            guideHeader("About this coffee")
         } footer: {
-            if coffee.guideIsOutdated {
-                Text("Bag details changed since this guide was created. Tap refresh to update.")
-            } else if isGenerating {
-                Text("Updating coffee notes and recipe…")
+            guideStatus
+        }
+    }
+
+    private func guideHeader(_ title: LocalizedStringKey) -> some View {
+        HStack {
+            PrintHeading(title)
+            Spacer()
+            if loader.hasKey == true {
+                Button {
+                    Task { await loader.generate(coffee) }
+                } label: {
+                    if loader.isGenerating {
+                        ProgressView()
+                            .controlSize(.mini)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.caption.weight(.semibold))
+                    }
+                }
+                .buttonStyle(.plain)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                .foregroundStyle(coffee.guideIsOutdated ? coffee.printStyle.tint(scheme) : Color(.secondaryLabel))
+                .disabled(loader.isGenerating)
+                .accessibilityLabel("Refresh coffee guide")
             }
+        }
+    }
+
+    @ViewBuilder private var guideStatus: some View {
+        if coffee.guideIsOutdated {
+            Text("Bag details changed since this guide was created. Tap refresh to update.")
+        } else if loader.isGenerating {
+            Text("Updating coffee notes and recipe…")
         }
     }
 
@@ -151,7 +158,7 @@ struct CoffeeGuideSections: View {
 
             Text(guide.approach)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondaryInk)
                 .padding(.vertical, 2)
 
             if !guide.reasons.isEmpty {
@@ -159,11 +166,11 @@ struct CoffeeGuideSections: View {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(guide.reasons, id: \.self) { reason in
                             VStack(alignment: .leading, spacing: 2) {
-                                (Text(reason.setting).fontWeight(.semibold) + Text("  ") + Text(reason.choice))
+                                Text("\(Text(reason.setting).fontWeight(.semibold))  \(reason.choice)")
                                     .font(.subheadline)
                                 Text(reason.why)
                                     .font(.subheadline)
-                                    .foregroundStyle(Color(.secondaryLabel))
+                                    .foregroundStyle(Color.secondaryInk)
                             }
                         }
                     }
@@ -179,7 +186,7 @@ struct CoffeeGuideSections: View {
                                 Text(adjustment.problem).font(.subheadline.weight(.medium))
                                 Text(adjustment.fix)
                                     .font(.subheadline)
-                                    .foregroundStyle(Color(.secondaryLabel))
+                                    .foregroundStyle(Color.secondaryInk)
                             }
                         }
                     }
@@ -187,8 +194,10 @@ struct CoffeeGuideSections: View {
                 }
             }
         } header: {
-            Text("How to brew it")
+            guideHeader("How to brew it")
         } footer: {
+            guideStatus
+            if let errorMessage = loader.errorMessage { Text(errorMessage) }
             Text("New cups start from this recipe until you've logged one.")
         }
     }
@@ -208,18 +217,27 @@ struct CoffeeGuideSections: View {
             .font(.subheadline.weight(.medium))
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(Color.accentColor.opacity(0.15), in: Capsule())
+            .background(coffee.printStyle.color.opacity(0.20), in: Rectangle())
     }
 
-    // MARK: - Generation
+}
 
-    private func generateIfNeeded() async {
+// Keep a single in-flight guide request alive while switching detail pages.
+@MainActor @Observable
+final class CoffeeGuideLoader {
+    var isGenerating = false
+    var errorMessage: String?
+    var hasKey: Bool?
+
+    func prepare(_ coffee: Coffee) async {
+        hasKey = await APIKeyStore.load() != nil
+        guard !Task.isCancelled else { return }
         // `guide` is nil both when there's none and when one was saved in an older shape.
-        guard coffee.guide == nil, hasKey, !isGenerating, errorMessage == nil else { return }
-        await generate()
+        guard coffee.guide == nil, hasKey == true, !isGenerating, errorMessage == nil else { return }
+        await generate(coffee)
     }
 
-    private func generate() async {
+    func generate(_ coffee: Coffee) async {
         guard !isGenerating else { return }
         isGenerating = true
         errorMessage = nil
@@ -228,7 +246,7 @@ struct CoffeeGuideSections: View {
             let guide = try await CoffeeGuideGenerator.generate(for: coffee)
             withAnimation { coffee.setGuide(guide) }
         } catch {
-            errorMessage = error.localizedDescription
+            if !Task.isCancelled { errorMessage = error.localizedDescription }
         }
     }
 }

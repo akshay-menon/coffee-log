@@ -17,6 +17,8 @@ final class Coffee {
     var roastDate: Date?
     var addedAt: Date = Date.now
     var isFinished: Bool = false
+    /// One-based index into the bundled prints. Optional for existing stores.
+    var printNumber: Int?
     @Attribute(.externalStorage) var photoData: Data?
 
     /// Claude-written guide (JSON-encoded `CoffeeGuide`), and the bag details it was written from.
@@ -37,6 +39,25 @@ final class Coffee {
         self.origin = origin
     }
 
+    /// Assign legacy bags once. Keep existing assignments independent of sort order.
+    static func assignMissingPrints(in context: ModelContext) {
+        let unassigned = FetchDescriptor<Coffee>(predicate: #Predicate { $0.printNumber == nil })
+        guard let count = try? context.fetchCount(unassigned), count > 0,
+              let bags = try? context.fetch(FetchDescriptor<Coffee>()) else { return }
+        var number = bags.compactMap(\.printNumber).max() ?? 0
+        let current = bags.filter { !$0.isFinished && $0.lastCupDate != nil }
+            .max { ($0.lastCupDate ?? .distantPast) < ($1.lastCupDate ?? .distantPast) }
+        let ordered = bags.filter { $0.printNumber == nil }.sorted {
+            if $0 === current || $1 === current { return $0 === current && $1 !== current }
+            return ($0.lastCupDate ?? $0.addedAt) > ($1.lastCupDate ?? $1.addedAt)
+        }
+        for bag in ordered {
+            number += 1
+            bag.printNumber = number
+        }
+        try? context.save()
+    }
+
     var process: ProcessMethod {
         get { ProcessMethod(rawValue: processRaw) ?? .other }
         set { processRaw = newValue.rawValue }
@@ -50,7 +71,12 @@ final class Coffee {
     var displayName: String { name.isEmpty ? "Untitled coffee" : name }
 
     var sortedTastings: [Tasting] {
-        (tastings ?? []).sorted { $0.date > $1.date }
+        // SwiftData relationship and attribute reads are much costlier than Date comparisons.
+        (tastings ?? []).map { ($0.date, $0) }.sorted { $0.0 > $1.0 }.map(\.1)
+    }
+
+    var latestTasting: Tasting? {
+        (tastings ?? []).lazy.map { ($0.date, $0) }.max { $0.0 < $1.0 }?.1
     }
 
     var guide: CoffeeGuide? {
@@ -64,21 +90,38 @@ final class Coffee {
         guideSource = guideSourceDescription
     }
 
-    /// The saved next-cup plan, if it was made from the current bag details and cups.
+    /// Cache validity depends on the raw inputs, not on formatting all prior cups for Claude.
+    private static let basisVersion = "brew-v2\n"
+
     var currentBrewPlan: BrewPlan? {
-        guard let brewPlanData, brewPlanBasis == brewPlanSourceDescription else { return nil }
+        guard let brewPlanData else { return nil }
+        if brewPlanBasis.hasPrefix(Self.basisVersion) {
+            guard brewPlanBasis == brewPlanSourceDescription else { return nil }
+        } else {
+            // Verify older plans exactly as before. Upgrade after presentation, outside view updates.
+            let legacy = ([guideSourceDescription, BrewingGear.grinder] + sortedTastings.map(\.recipeDescription))
+                .joined(separator: "\n")
+            guard brewPlanBasis == legacy else { return nil }
+        }
         return try? JSONDecoder().decode(BrewPlan.self, from: brewPlanData)
     }
 
-    func setBrewPlan(_ plan: BrewPlan) {
-        brewPlanData = try? JSONEncoder().encode(plan)
-        brewPlanBasis = brewPlanSourceDescription
+    func upgradeVerifiedPlanBasis() {
+        if !brewPlanBasis.hasPrefix(Self.basisVersion) {
+            brewPlanBasis = brewPlanSourceDescription
+        }
     }
 
-    /// What a next-cup plan depends on: the bag, the grinder and every cup's recipe and verdict.
+    func setBrewPlan(_ plan: BrewPlan, verifiedBasis: String? = nil) {
+        brewPlanData = try? JSONEncoder().encode(plan)
+        brewPlanBasis = verifiedBasis ?? brewPlanSourceDescription
+    }
+
     var brewPlanSourceDescription: String {
-        ([guideSourceDescription, BrewingGear.grinder] + sortedTastings.map(\.recipeDescription))
-            .joined(separator: "\n")
+        // Use ordered arrays for stable encoding, including arbitrary punctuation in user notes.
+        let rows = sortedTastings.map { $0.planInputs }
+        let encoded = try? JSONEncoder().encode([[guideSourceDescription, BrewingGear.grinder]] + rows)
+        return Self.basisVersion + String(decoding: encoded ?? Data(), as: UTF8.self)
     }
 
     /// The bag's details as text: what the guide is written from.
@@ -124,23 +167,5 @@ final class Coffee {
 
     var roasterAndOrigin: String {
         [roaster, origin].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
-    /// Days elapsed since `roastDate`, or nil if no roast date is set (or it's in the future).
-    var daysSinceRoast: Int? {
-        guard let roastDate else { return nil }
-        let cal = Calendar.current
-        let days = cal.dateComponents([.day], from: cal.startOfDay(for: roastDate), to: cal.startOfDay(for: .now)).day
-        guard let days, days >= 0 else { return nil }
-        return days
-    }
-
-    var freshnessLabel: String? {
-        guard let days = daysSinceRoast else { return nil }
-        switch days {
-        case 0: return "Roasted today"
-        case 1: return "1 day off roast"
-        default: return "\(days) days off roast"
-        }
     }
 }

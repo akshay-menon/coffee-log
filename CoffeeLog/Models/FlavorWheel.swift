@@ -81,22 +81,23 @@ nonisolated enum FlavorWheel {
         ], keywords: ["herby", "herbs", "vegetal", "green", "savory", "savoury", "earth"]),
     ]
 
-    static func category(for note: String) -> FlavorCategory? {
-        categories.first { category in
-            category.notes.contains { $0.caseInsensitiveCompare(note) == .orderedSame }
-        }
-    }
-
-    /// The wheel's spelling of a note if it's on the wheel ("BROWN SUGAR" → "Brown sugar"),
-    /// otherwise the note with its first letter capitalized.
-    static func canonical(_ note: String) -> String {
-        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        for category in categories {
-            if let match = category.notes.first(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) {
-                return match
+    private static let noteIndex: [String: (name: String, family: FlavorCategory)] = {
+        var index: [String: (String, FlavorCategory)] = [:]
+        for family in categories {
+            for note in family.notes where index[note.lowercased()] == nil {
+                index[note.lowercased()] = (note, family)
             }
         }
-        return trimmed.prefix(1).uppercased() + trimmed.dropFirst()
+        return index
+    }()
+
+    static func category(for note: String) -> FlavorCategory? {
+        noteIndex[note.lowercased()]?.family
+    }
+
+    static func canonical(_ note: String) -> String {
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return noteIndex[trimmed.lowercased()]?.name ?? (trimmed.prefix(1).uppercased() + trimmed.dropFirst())
     }
 
     /// Broader or custom notes ("Berry", "Red berries") take their family's color; anything else is neutral.

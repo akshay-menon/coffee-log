@@ -2,26 +2,32 @@ import SwiftData
 import SwiftUI
 import UIKit
 
+enum CoffeePage: String, CaseIterable {
+    case about = "About", guide = "Guide", cups = "Cups"
+}
+
 struct CoffeeDetailView: View {
-    @Environment(\.modelContext) private var context
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.inkTabHeight) private var tabHeight
     let coffee: Coffee
+
+    @State private var selectedPage: CoffeePage?
+    @State private var guideLoader = CoffeeGuideLoader()
+    private var page: CoffeePage {
+        selectedPage ?? ((coffee.tastings ?? []).isEmpty ? .about : .cups)
+    }
 
     @State private var editingCoffee = false
     @State private var loggingCup = false
     @State private var peekedRoasterNotes = false
 
     private var shouldHideRoasterNotes: Bool {
-        coffee.sortedTastings.isEmpty && !peekedRoasterNotes
-    }
-
-    private var subtitleLine: String {
-        [coffee.roaster, [coffee.region, coffee.origin].filter { !$0.isEmpty }.joined(separator: ", ")]
-            .filter { !$0.isEmpty }
-            .joined(separator: " · ")
+        (coffee.tastings ?? []).isEmpty && !peekedRoasterNotes
     }
 
     private var specTags: [String] {
-        var tags: [String] = [coffee.process.label, coffee.roastLevel.label + " roast"]
+        var tags: [String] = [coffee.roastLevel.label + " roast"]
+        if !coffee.region.isEmpty { tags.append(coffee.region) }
         if !coffee.variety.isEmpty { tags.append(coffee.variety) }
         if !coffee.altitude.isEmpty { tags.append(coffee.altitude) }
         if !coffee.producer.isEmpty { tags.append(coffee.producer) }
@@ -29,25 +35,27 @@ struct CoffeeDetailView: View {
     }
 
     var body: some View {
-        List {
-            heroSection
-
-            if !coffee.roasterNotes.isEmpty {
-                roasterNotesSection
+        VStack(spacing: 0) {
+            PrintList {
+                splitLabel
+                    .listRowSeparator(.hidden)
+                if page == .about {
+                    bagDetails
+                    if !coffee.roasterNotes.isEmpty { roasterNotesSection }
+                }
+                if page == .cups {
+                    cupsSection
+                } else {
+                    CoffeeGuideSections(coffee: coffee, page: page, loader: guideLoader)
+                }
             }
-
-            CoffeeGuideSections(coffee: coffee)
-
-            cupsSection
-        }
-        .navigationTitle(coffee.displayName)
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(for: Tasting.self) { tasting in
-            TastingDetailView(tasting: tasting)
-        }
-        .safeAreaInset(edge: .bottom) {
             brewBottomBar
+                .padding(.bottom, tabHeight)
         }
+        .background(Color.paper)
+        .task { await guideLoader.prepare(coffee) }
+        .navigationTitle("Coffee details")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("Edit") { editingCoffee = true }
@@ -68,76 +76,77 @@ struct CoffeeDetailView: View {
         .sheet(isPresented: $editingCoffee) {
             CoffeeEditView(coffee: coffee)
         }
-        .sheet(isPresented: $loggingCup) {
+        .fullScreenCover(isPresented: $loggingCup) {
             TastingEditView(coffee: coffee)
         }
+        .printTheme(coffee.printStyle)
     }
 
     // MARK: - Sections
 
-    private var heroSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 14) {
-                if let data = coffee.photoData, let image = UIImage(data: data) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 210)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                }
-
+    private var splitLabel: some View {
+        let count = coffee.tastings?.count ?? 0
+        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                              : AnyLayout(HStackLayout(spacing: 14))
+        return VStack(spacing: 0) {
+            layout {
+                PrintTile(style: coffee.printStyle, size: 76)
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .top) {
-                        Text(coffee.displayName)
-                            .font(.title2.weight(.semibold))
-                            .fontDesign(.serif)
-                        Spacer()
-                        if coffee.isFinished {
-                            Text("Finished")
-                                .font(.caption2.weight(.semibold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color(.tertiarySystemFill), in: Capsule())
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    if !subtitleLine.isEmpty {
-                        Text(subtitleLine)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text([coffee.origin, coffee.process.label].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .printCaption()
+                    Text(coffee.displayName).font(.title2.bold()).tracking(-0.7)
+                    if !coffee.roaster.isEmpty { Text(coffee.roaster).font(.subheadline) }
+                    if coffee.isFinished { Text("Finished").printCaption() }
                 }
-
-                HStack(spacing: 12) {
-                    if let average = coffee.averageRating {
-                        Label(average.formatted(.number.precision(.fractionLength(1))), systemImage: "star.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.orange)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .foregroundStyle(.black)
+            .background(coffee.printStyle.color)
+            HStack(spacing: 0) {
+                ForEach(CoffeePage.allCases, id: \.self) { tab in
+                    let active = tab == page
+                    let title = tab == .cups ? "\(count) \(count == 1 ? "cup" : "cups")" : tab.rawValue
+                    Button { selectedPage = tab } label: {
+                        Text(title)
+                            .font(.headline)
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                            .multilineTextAlignment(.center)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity, minHeight: 46)
+                            .foregroundStyle(active ? .black : Color.primary)
+                            .background(active ? coffee.printStyle.color : Color.paper)
+                            .overlay(alignment: .bottom) {
+                                if active { Rectangle().fill(.black).frame(height: 3) }
+                            }
+                            .contentShape(Rectangle())
                     }
-                    let count = coffee.tastings?.count ?? 0
-                    Text(count == 1 ? "1 cup" : "\(count) cups")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    if let freshness = coffee.freshnessLabel {
-                        Text("·")
-                            .foregroundStyle(.tertiary)
-                        Label(freshness, systemImage: "flame")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.accentColor)
-                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                    .accessibilityShowsLargeContentViewer { Text(title) }
                 }
+            }
+            .overlay(alignment: .bottom) { Rectangle().frame(height: 1) }
+        }
+    }
 
-                FlowLayout(spacing: 6) {
-                    ForEach(specTags, id: \.self) { tag in
-                        Text(tag)
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Color(.tertiarySystemFill), in: Capsule())
-                            .foregroundStyle(.secondary)
-                    }
+    private var bagDetails: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text(coffee.printStyle.serial).printCaption()
+                    Spacer()
+                    CoffeeStats(coffee: coffee)
+                }
+                Text(specTags.joined(separator: " · "))
+                    .font(.subheadline)
+                    .foregroundStyle(Color.secondaryInk)
+                if let data = coffee.photoData {
+                    BagPhoto(data: data, maxPixels: 780)
+                        .frame(maxWidth: .infinity, maxHeight: 260)
+                        .padding(.top, 12)
+                        .accessibilityLabel("Bag photo")
                 }
             }
             .padding(.vertical, 6)
@@ -152,19 +161,19 @@ struct CoffeeDetailView: View {
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: "eye.slash")
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(.tint)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Hidden for blind tasting")
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(.primary)
                             Text("Log your first cup to reveal, or tap to peek.")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondaryInk)
                         }
                         Spacer()
                         Text("Peek")
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(.tint)
                     }
                     .padding(.vertical, 4)
                     .contentShape(Rectangle())
@@ -175,56 +184,30 @@ struct CoffeeDetailView: View {
                     .padding(.vertical, 4)
             }
         } header: {
-            Text("Roaster's notes")
+            PrintHeading("Roaster's notes")
         }
     }
 
+    @ViewBuilder
     private var cupsSection: some View {
-        Section {
-            if coffee.sortedTastings.isEmpty {
-                Text("No cups logged yet.")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(coffee.sortedTastings) { tasting in
-                NavigationLink(value: tasting) {
-                    TastingRow(tasting: tasting, showsCoffee: false)
-                }
-            }
-            .onDelete(perform: deleteTastings)
-        } header: {
-            Text("Cups")
-        } footer: {
-            if coffee.sortedTastings.contains(where: { $0.hasRoasterMatches }) {
-                Text("Compared with the roaster's notes: ✓ exact, ≈ very close, ~ same flavor family.")
-            }
+        let cups = coffee.sortedTastings
+        if cups.isEmpty {
+            Text("No cups logged yet.").foregroundStyle(Color.secondaryInk)
+        } else {
+            DaybookRows(cups: cups, showsCoffee: false)
         }
     }
 
     private var brewBottomBar: some View {
         VStack(spacing: 0) {
             Divider()
-            Button {
-                loggingCup = true
-            } label: {
-                Label("Brew a cup", systemImage: "cup.and.saucer.fill")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-            }
-            .buttonStyle(.borderedProminent)
-            .clipShape(Capsule())
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            BrewButton { loggingCup = true }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
         }
-        .background(.bar)
+        .background(Color.paper)
     }
 
-    private func deleteTastings(at offsets: IndexSet) {
-        let tastings = coffee.sortedTastings
-        for index in offsets {
-            context.delete(tastings[index])
-        }
-    }
 }
 
 #Preview {

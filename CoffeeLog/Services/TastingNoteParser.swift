@@ -81,18 +81,20 @@ enum TastingNoteParser {
 
     private static let negations: Set<String> = ["no", "not", "without", "never", "zero", "lacks", "lacking", "isn't", "wasn't"]
 
-    static func keywordNotes(in text: String) -> [String] {
-        let words = text.lowercased()
-            .components(separatedBy: CharacterSet.letters.union(CharacterSet(charactersIn: "'")).inverted)
-            .filter { !$0.isEmpty }
-
+    private static let phrases: [(words: [String], note: String)] = {
         // Candidate phrases: every known note plus synonyms, longest first so
         // "dark chocolate" wins over "chocolate".
         var phrases: [(words: [String], note: String)] = FlavorWheel.categories
             .flatMap(\.notes)
             .map { ($0.lowercased().split(separator: " ").map(String.init), $0) }
         phrases += synonyms.map { ([$0.key], $0.value) }
-        phrases.sort { $0.words.count > $1.words.count }
+        return phrases.sorted { $0.words.count > $1.words.count }
+    }()
+
+    static func keywordNotes(in text: String) -> [String] {
+        let words = text.lowercased()
+            .components(separatedBy: CharacterSet.letters.union(CharacterSet(charactersIn: "'")).inverted)
+            .filter { !$0.isEmpty }
 
         var found: [(position: Int, note: String)] = []
         var consumed = Set<Int>()
@@ -101,7 +103,7 @@ enum TastingNoteParser {
             guard length <= words.count else { continue }
             for start in 0...(words.count - length) {
                 let range = start..<(start + length)
-                guard Array(words[range]) == phrase.words, consumed.isDisjoint(with: range) else { continue }
+                guard words[range].elementsEqual(phrase.words), consumed.isDisjoint(with: range) else { continue }
                 consumed.formUnion(range)
                 let preceding = words[max(0, start - 2)..<start]
                 if preceding.contains(where: negations.contains) { continue }

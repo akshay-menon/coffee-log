@@ -16,6 +16,8 @@ nonisolated struct BrewPlan: Codable, Equatable {
     /// One line on any technique choice for this cup; empty when nothing is out of the ordinary.
     var technique: String
     var reasons: [CoffeeGuide.Reason]
+    // Optional so saved plans from before the compact card still decode.
+    var brief: BrewBrief? = nil
 
     static let schema: [String: Any] = {
         func string(_ description: String) -> [String: Any] { ["type": "string", "description": description] }
@@ -23,7 +25,7 @@ nonisolated struct BrewPlan: Codable, Equatable {
             "type": "object",
             "additionalProperties": false,
             "required": ["doseGrams", "waterGrams", "waterTempC", "grindSetting", "brewTimeSeconds",
-                         "inverted", "summary", "technique", "reasons"],
+                         "inverted", "summary", "technique", "reasons", "brief"],
             "properties": [
                 "doseGrams": ["type": "number", "description": "Coffee dose in grams."],
                 "waterGrams": ["type": "number", "description": "Total water in grams."],
@@ -32,6 +34,7 @@ nonisolated struct BrewPlan: Codable, Equatable {
                 "brewTimeSeconds": ["type": "integer", "description": "Total brew time in seconds, including the press."],
                 "inverted": ["type": "boolean", "description": "Whether to brew with the AeroPress inverted."],
                 "summary": string("One or two sentences: what you changed from their most recent cup and why, based on its rating and comments, or why to keep the recipe as it is."),
+                "brief": BrewBrief.schema,
                 "technique": string("One short sentence on any technique choice for this cup (e.g. a gentler press). Empty string if nothing is out of the ordinary. Never basic AeroPress instructions."),
                 "reasons": [
                     "type": "array",
@@ -50,6 +53,42 @@ nonisolated struct BrewPlan: Codable, Equatable {
             ],
         ]
     }()
+}
+
+/// Display copy only. The original tasting and full recommendation stay intact.
+nonisolated struct BrewBrief: Codable, Equatable {
+    let lastCup: String
+    let nextBrew: String
+
+    static let aimDescription = "One sentence under 70 characters, at most 12 words. Explain the intended taste benefit of the recipe in plain language. The settings are already visible. Omit numbers, ratings, headings, and background."
+    static let schema: [String: Any] = [
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["lastCup", "nextBrew"],
+        "properties": [
+            "lastCup": [
+                "type": "string",
+                "description": "Only the latest cup's sensory verdict. Up to 8 words and 46 characters. Preserve negations. No quotes, scores or advice. Empty if no tasting evidence."
+            ],
+            "nextBrew": ["type": "string", "description": aimDescription]
+        ]
+    ]
+
+    /// Use a complete sentence when offline or when a response runs long.
+    static func concise(_ text: String?, limit: Int) -> String? {
+        guard let text else { return nil }
+        let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !line.isEmpty else { return nil }
+        if line.count <= limit { return line }
+        var sentence: String?
+        line.enumerateSubstrings(in: line.startIndex..., options: .bySentences) { part, _, _, stop in
+            if let part, part.count <= limit {
+                sentence = part
+                stop = true
+            }
+        }
+        return sentence
+    }
 }
 
 extension CoffeeGuide.Recipe {

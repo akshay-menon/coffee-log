@@ -35,6 +35,16 @@ final class Tasting {
         self.date = date
     }
 
+    /// Inputs used by recipeDescription, without repeating note matching and localized formatting.
+    var planInputs: [String] {
+        let measurements = [String(date.timeIntervalSinceReferenceDate), String(rating), String(wouldBuyAgain),
+                            String(doseGrams), String(waterGrams), String(waterTempC), grindSetting,
+                            String(brewSeconds), String(inverted)]
+        let feedback = [String(acidity), String(sweetness), String(mouthfeel), String(bitterness),
+                        tastingDescription, comments]
+        return measurements + feedback + flavorNotes
+    }
+
     /// The cup's recipe and everything said about it on one line, as Claude is told it.
     var recipeDescription: String {
         var parts: [String] = [date.formatted(date: .abbreviated, time: .omitted)]
@@ -56,8 +66,9 @@ final class Tasting {
 
     /// How near the cup came to the roaster's notes, as Claude is told it, or nil if there's nothing to compare.
     private var roasterComparisonDescription: String? {
+        guard !flavorNotes.isEmpty || !tastingDescription.isEmpty else { return nil }
         let matches = roasterMatches
-        guard !matches.isEmpty, !flavorNotes.isEmpty || !tastingDescription.isEmpty else { return nil }
+        guard !matches.isEmpty else { return nil }
         let details = matches.map { match in
             switch match.level {
             case .exact: "\(match.producerNote) found"
@@ -78,13 +89,6 @@ final class Tasting {
             description: tastingDescription
         )
     }
-
-    /// How near one of your notes came to a roaster's note.
-    func matchLevel(forYourNote note: String) -> NoteMatchLevel {
-        roasterMatches.filter { $0.yourNote == note }.map(\.level).max() ?? .none
-    }
-
-    var hasRoasterMatches: Bool { roasterMatches.contains { $0.level != .none } }
 
     var hasSensoryScores: Bool {
         acidity > 0 || sweetness > 0 || mouthfeel > 0 || bitterness > 0

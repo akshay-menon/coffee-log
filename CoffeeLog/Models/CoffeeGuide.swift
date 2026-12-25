@@ -41,6 +41,8 @@ nonisolated struct CoffeeGuide: Codable, Equatable {
     var approach: String
     var reasons: [Reason]
     var adjustments: [Adjustment]
+    /// Compact rationale for the first brew. Older guides only have the full approach.
+    var brewAim: String? = nil
 
     /// JSON schema for structured output. Every object needs `additionalProperties: false`.
     static let schema: [String: Any] = {
@@ -49,7 +51,7 @@ nonisolated struct CoffeeGuide: Codable, Equatable {
             "type": "object",
             "additionalProperties": false,
             "required": ["overview", "origin", "process", "variety", "altitude", "whatToExpect",
-                         "recipe", "approach", "reasons", "adjustments"],
+                         "recipe", "approach", "reasons", "adjustments", "brewAim"],
             "properties": [
                 "overview": string("Two or three sentences on what kind of coffee this is."),
                 "origin": string("What this country and region are known for in coffee and how that shows in the cup."),
@@ -72,6 +74,7 @@ nonisolated struct CoffeeGuide: Codable, Equatable {
                     ],
                 ],
                 "approach": string("Two or three sentences on the overall logic: which properties of this coffee (roast level, process, density/altitude, variety, freshness) drive the recipe and whether they call for more or less extraction."),
+                "brewAim": string(BrewBrief.aimDescription),
                 "reasons": [
                     "type": "array",
                     "description": "One entry each for ratio, water temperature, grind and brew time (plus dose or inversion only if they're a deliberate choice).",

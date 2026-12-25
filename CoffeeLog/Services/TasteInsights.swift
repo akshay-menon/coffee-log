@@ -1,10 +1,39 @@
 import Foundation
 import SwiftUI
+import SwiftData
 
-/// Patterns across everything logged: what you rate highly, where it's from, and which flavors
-/// show up in your cups. Built from the coffees (and their cups) on each render; it's cheap at
-/// personal-log scale.
-struct TasteInsights {
+/// Only immutable inputs cross the actor boundary. Never read SwiftData objects on a worker.
+nonisolated struct TasteInsights: Sendable {
+    struct Bag: Equatable, Sendable {
+        let id: PersistentIdentifier
+        let origin: String
+        let roasterNotes: [String]
+        let cups: [Cup]
+
+        @MainActor init(_ coffee: Coffee) {
+            id = coffee.persistentModelID
+            origin = coffee.origin.trimmingCharacters(in: .whitespaces)
+            roasterNotes = coffee.roasterNotes
+            cups = (coffee.tastings ?? []).map {
+                Cup(date: $0.date, rating: $0.rating, flavorNotes: $0.flavorNotes,
+                    tastingDescription: $0.tastingDescription)
+            }
+        }
+    }
+
+    struct Cup: Equatable, Sendable {
+        let date: Date
+        let rating: Int
+        let flavorNotes: [String]
+        let tastingDescription: String
+    }
+
+    let bags: [Bag]
+
+    @concurrent static func calculate(_ bags: [Bag]) async -> TasteInsights {
+        TasteInsights(bags: bags)
+    }
+
     struct RatedGroup: Identifiable {
         let name: String
         let cups: Int
@@ -71,7 +100,7 @@ struct TasteInsights {
     let cupCount: Int
     let averageRating: Double?
     /// Highest-rated coffees first.
-    let topCoffees: [Coffee]
+    let topCoffees: [PersistentIdentifier]
     /// Origins with at least one rated cup, best-rated first.
     let origins: [RatedGroup]
     /// Flavor families found in your cups, most frequent first.
@@ -81,21 +110,24 @@ struct TasteInsights {
     /// How accurately you're spotting producer notes across cups.
     let palateProgress: PalateProgress?
 
-    init(coffees: [Coffee], families vocabulary: [FlavorCategory] = FlavorWheel.categories) {
-        let tastings = coffees.flatMap { $0.tastings ?? [] }
-        coffeeCount = coffees.count
+    init(bags: [Bag], families: [FlavorCategory]? = nil) {
+        self.bags = bags
+        let vocabulary = families ?? FlavorWheel.categories
+        let tastings = bags.flatMap(\.cups)
+        coffeeCount = bags.count
         cupCount = tastings.count
         averageRating = Self.average(tastings.map(\.rating))
 
-        topCoffees = coffees
-            .filter { $0.averageRating != nil }
-            .sorted { ($0.averageRating ?? 0) > ($1.averageRating ?? 0) }
+        topCoffees = bags
+            .compactMap { bag in Self.average(bag.cups.map(\.rating)).map { (bag.id, $0) } }
+            .sorted { $0.1 > $1.1 }
             .prefix(5)
-            .map { $0 }
+            .map { $0.0 }
 
         // Origins: average rating of every rated cup from that country.
-        let byOrigin = Dictionary(grouping: tastings) { tasting in
-            tasting.coffee?.origin.trimmingCharacters(in: .whitespaces) ?? ""
+        var byOrigin: [String: [Cup]] = [:]
+        for bag in bags {
+            byOrigin[bag.origin, default: []].append(contentsOf: bag.cups)
         }
         origins = byOrigin
             .compactMap { origin, cups -> RatedGroup? in
@@ -105,12 +137,12 @@ struct TasteInsights {
             .sorted { ($0.averageRating, $0.cups) > ($1.averageRating, $1.cups) }
 
         // Flavor families: in how many cups each family appears, and how you rated those cups.
-        var familyCups: [String: [Tasting]] = [:]
+        var familyCups: [String: [Cup]] = [:]
         for tasting in tastings {
-            let found = Set(tasting.flavorNotes.compactMap { NoteMatcher.family(of: $0, in: vocabulary)?.name })
+            let found = Set(tasting.flavorNotes.compactMap { NoteMatcher.family(of: $0, in: families)?.name })
             for name in found { familyCups[name, default: []].append(tasting) }
         }
-        families = vocabulary
+        self.families = vocabulary
             .compactMap { family -> FamilyStat? in
                 guard let cups = familyCups[family.name], !cups.isEmpty else { return nil }
                 return FamilyStat(
@@ -143,33 +175,34 @@ struct TasteInsights {
         var missedCounts: [String: Int] = [:]
         var cupScores: [CupScore] = []
 
-        for tasting in tastings {
-            guard let producerNotes = tasting.coffee?.roasterNotes, !producerNotes.isEmpty else { continue }
-            guard !tasting.flavorNotes.isEmpty || !tasting.tastingDescription.isEmpty else { continue }
-            evaluatedCups += 1
-            let matches = NoteMatcher.match(
-                producerNotes: producerNotes,
-                yourNotes: tasting.flavorNotes,
-                description: tasting.tastingDescription,
-                families: vocabulary
-            )
-            cupScores.append(CupScore(
-                date: tasting.date, hits: matches.filter { $0.level != .none }.count, total: matches.count
-            ))
-            for match in matches {
-                totalProducerNotes += 1
-                let isHit = match.level != .none
-                if match.level == .exact { exactHits += 1 }
-                if match.level == .close { closeHits += 1 }
-                if match.level == .approximate { approximateHits += 1 }
-                if let family = NoteMatcher.family(of: match.producerNote, in: vocabulary) {
-                    var current = familyStats[family.name] ?? (0, 0)
-                    current.total += 1
-                    if isHit { current.hits += 1 }
-                    familyStats[family.name] = current
-                }
-                if !isHit {
-                    missedCounts[match.producerNote, default: 0] += 1
+        for bag in bags where !bag.roasterNotes.isEmpty {
+            for tasting in bag.cups {
+                guard !tasting.flavorNotes.isEmpty || !tasting.tastingDescription.isEmpty else { continue }
+                evaluatedCups += 1
+                let matches = NoteMatcher.match(
+                    producerNotes: bag.roasterNotes,
+                    yourNotes: tasting.flavorNotes,
+                    description: tasting.tastingDescription,
+                    families: families
+                )
+                cupScores.append(CupScore(
+                    date: tasting.date, hits: matches.filter { $0.level != .none }.count, total: matches.count
+                ))
+                for match in matches {
+                    totalProducerNotes += 1
+                    let isHit = match.level != .none
+                    if match.level == .exact { exactHits += 1 }
+                    if match.level == .close { closeHits += 1 }
+                    if match.level == .approximate { approximateHits += 1 }
+                    if let family = NoteMatcher.family(of: match.producerNote, in: families) {
+                        var current = familyStats[family.name] ?? (0, 0)
+                        current.total += 1
+                        if isHit { current.hits += 1 }
+                        familyStats[family.name] = current
+                    }
+                    if !isHit {
+                        missedCounts[match.producerNote, default: 0] += 1
+                    }
                 }
             }
         }

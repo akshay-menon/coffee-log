@@ -35,7 +35,7 @@ final class SpeechRecorder {
     var isFinishing: Bool { isRecording && isStopping }
     private(set) var errorMessage: String?
 
-    private let recognizer = SFSpeechRecognizer(locale: .current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+    @ObservationIgnored private lazy var recognizer = SFSpeechRecognizer(locale: .current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private var audioEngine: AVAudioEngine?
     private(set) var isStopping = false
     /// Text that was already in the description before this recording started.

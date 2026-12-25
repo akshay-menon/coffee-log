@@ -23,17 +23,25 @@ nonisolated enum NoteText {
         return result
     }
 
-    /// One-off cleanup for notes saved before splitting existed. Safe to run on every launch.
+    /// New and edited notes are normalized on save. Only scan pre-existing rows once.
     static func cleanUpSavedNotes(in context: ModelContext) {
-        let coffees = (try? context.fetch(FetchDescriptor<Coffee>())) ?? []
+        let migration = "didNormalizeSavedNotesV1"
+        guard !UserDefaults.standard.bool(forKey: migration),
+              let coffees = try? context.fetch(FetchDescriptor<Coffee>()),
+              let tastings = try? context.fetch(FetchDescriptor<Tasting>()) else { return }
         for coffee in coffees {
             let cleaned = normalize(coffee.roasterNotes)
             if cleaned != coffee.roasterNotes { coffee.roasterNotes = cleaned }
         }
-        let tastings = (try? context.fetch(FetchDescriptor<Tasting>())) ?? []
         for tasting in tastings {
             let cleaned = normalize(tasting.flavorNotes)
             if cleaned != tasting.flavorNotes { tasting.flavorNotes = cleaned }
+        }
+        do {
+            if context.hasChanges { try context.save() }
+            UserDefaults.standard.set(true, forKey: migration)
+        } catch {
+            // Retry on the next launch if the store could not save the cleanup.
         }
     }
 }

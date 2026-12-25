@@ -12,6 +12,7 @@ struct LoggedCup: Identifiable, Equatable {
     var cupNumber: Int
     var rating: Int
     var notes: [String]
+    var printNumber: Int = 1
 
     var isFirst: Bool { cupNumber == 1 }
 }

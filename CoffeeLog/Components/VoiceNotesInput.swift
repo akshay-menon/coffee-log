@@ -1,20 +1,19 @@
 import SwiftUI
 import UIKit
 
-/// The "What do you taste?" flow. Default: tap the big mic button, describe the cup out loud,
-/// and the notes fill in automatically. Typing and the flavor wheel are manual fallbacks.
-///
-/// Used inside a Form/List section; each part is its own row.
+/// Start a guided tasting or capture notes directly by voice, text or flavor wheel.
 struct VoiceNotesInput: View {
     @Binding var description: String
     @Binding var notes: [String]
-    /// When set, offers "Guide me with Claude", a step-by-step tasting with the coach.
-    var coachContext: CoachContext? = nil
+    let coachContext: () -> CoachContext
     var coachTranscript: Binding<Data?> = .constant(nil)
 
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.bagPrint) private var style
     @Environment(\.scenePhase) private var scenePhase
     @State private var recorder = SpeechRecorder()
-    @State private var isParsing = false
+    @State private var parsingText: String?
+    private var isParsing: Bool { parsingText != nil }
     @State private var lastParsed = ""
     @State private var status: String?
     @State private var isTyping = false
@@ -25,56 +24,47 @@ struct VoiceNotesInput: View {
     private var trimmed: String { description.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        recordRow
-        if recorder.isRecording || !description.isEmpty || isTyping {
-            descriptionRow
-        }
-        if !notes.isEmpty {
-            notesRow
-        }
-        manualRow
-    }
-
-    // MARK: - Rows
-
-    private var recordRow: some View {
-        VStack(spacing: 10) {
-            Button(action: toggleRecording) {
-                HStack(spacing: 10) {
-                    Image(systemName: recorder.isRecording ? "stop.fill" : "mic.fill")
-                        .font(.title3)
-                        .symbolEffect(.pulse, isActive: recorder.isRecording)
-                    Text(recordTitle)
-                        .font(.headline)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("What do you taste?")
+                .font(.title2.bold()).tracking(-0.6)
+                .accessibilityAddTraits(.isHeader)
+            Button { showingCoach = true } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "cup.and.saucer.fill")
+                    Text("Guided tasting")
+                    Spacer()
+                    Image(systemName: "arrow.right")
                 }
-                .frame(maxWidth: .infinity, minHeight: 50)
+                .font(.headline)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .foregroundStyle(.black)
+                .background(style.color)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.borderedProminent)
-            .tint(recorder.isRecording ? Color.red : Color.accentColor)
-            .disabled(isParsing || recorder.isPreparing || recorder.isFinishing)
-
-            Text(recordHint)
-                .font(.caption)
-                .foregroundStyle(Color(.secondaryLabel))
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-
-            if let coachContext {
-                Button {
-                    showingCoach = true
-                } label: {
-                    Label("Guided tasting", systemImage: "cup.and.saucer")
-                        .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                }
-                .buttonStyle(.bordered)
-                .disabled(recorder.isRecording || isParsing)
-                .fullScreenCover(isPresented: $showingCoach) {
-                    TastingCoachView(context: coachContext, onFinish: applyCoachResult)
-                }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Guided tasting")
+            .disabled(recorder.isRecording || recorder.isPreparing || recorder.isFinishing || isParsing)
+            inputActions
+            if recorder.isRecording || recorder.isPreparing || recorder.isFinishing {
+                Text(recordHint).font(.footnote)
             }
+            if recorder.isRecording || !description.isEmpty || isTyping {
+                descriptionRow
+            } else if let error = recorder.errorMessage {
+                Text(error).font(.footnote)
+            }
+            if !notes.isEmpty { notesRow }
         }
-        .padding(.vertical, 6)
+        .sheet(isPresented: $showingWheel) {
+            NotePickerView(title: "Flavor wheel", selection: $notes)
+                .printTheme(style)
+        }
+        .fullScreenCover(isPresented: $showingCoach) {
+            TastingCoachView(context: coachContext(), onFinish: applyCoachResult)
+                .printTheme(style)
+        }
         .onChange(of: recorder.transcript) { _, text in
             if recorder.isRecording { description = text }
         }
@@ -89,6 +79,49 @@ struct VoiceNotesInput: View {
         }
         .onAppear { lastParsed = trimmed }
         .onDisappear { recorder.cancel() }
+    }
+
+    private var inputActions: some View {
+        let layout = type >= .xxLarge
+            ? AnyLayout(VStackLayout(spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 6))
+        return layout {
+            Button(action: toggleRecording) {
+                inputLabel(recordTitle, icon: recorder.isRecording ? "stop.fill" : "mic")
+                    .symbolEffect(.pulse, isActive: recorder.isRecording)
+            }
+            .accessibilityHint("Speak to fill in notes automatically")
+            .disabled(isParsing || recorder.isPreparing || recorder.isFinishing)
+
+            Button {
+                if isTyping || !description.isEmpty {
+                    isEditing = true
+                } else {
+                    isTyping = true
+                }
+            } label: {
+                inputLabel("Type it", icon: "keyboard")
+            }
+            .disabled(recorder.isRecording)
+
+            Button { showingWheel = true } label: {
+                inputLabel("Flavor wheel", icon: "circle.grid.cross")
+            }
+            .disabled(recorder.isRecording)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func inputLabel(_ title: String, icon: String) -> some View {
+        let layout = type >= .xxLarge
+            ? AnyLayout(HStackLayout(spacing: 10))
+            : AnyLayout(VStackLayout(spacing: 6))
+        return layout {
+            Image(systemName: icon).font(.title3).accessibilityHidden(true)
+            Text(title).font(.footnote.weight(.medium))
+        }
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .contentShape(Rectangle())
     }
 
     private var descriptionRow: some View {
@@ -115,7 +148,7 @@ struct VoiceNotesInput: View {
                     ProgressView()
                     Text("Finding notes…")
                         .font(.caption)
-                        .foregroundStyle(Color(.secondaryLabel))
+                        .foregroundStyle(Color.secondaryInk)
                 }
             } else if !recorder.isRecording, !trimmed.isEmpty, trimmed != lastParsed {
                 Button("Extract notes", systemImage: "tag") {
@@ -127,7 +160,7 @@ struct VoiceNotesInput: View {
             } else if let message = recorder.errorMessage ?? status {
                 Text(message)
                     .font(.caption)
-                    .foregroundStyle(Color(.secondaryLabel))
+                    .foregroundStyle(Color.secondaryInk)
             }
         }
         .padding(.vertical, 2)
@@ -145,7 +178,7 @@ struct VoiceNotesInput: View {
                     Spacer()
                     Text("Edit")
                         .font(.subheadline)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(.tint)
                 }
                 NoteChips(notes: notes)
             }
@@ -155,45 +188,19 @@ struct VoiceNotesInput: View {
         .buttonStyle(.plain)
     }
 
-    private var manualRow: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Or add notes yourself")
-                .font(.caption)
-                .foregroundStyle(Color(.secondaryLabel))
-            HStack(spacing: 10) {
-                if !isTyping && description.isEmpty {
-                    Button("Type it", systemImage: "keyboard") {
-                        isTyping = true
-                    }
-                }
-                Button("Flavor wheel", systemImage: "circle.grid.cross") {
-                    showingWheel = true
-                }
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .disabled(recorder.isRecording)
-        }
-        .padding(.vertical, 2)
-        .sheet(isPresented: $showingWheel) {
-            NotePickerView(title: "Flavor wheel", selection: $notes)
-        }
-    }
-
     // MARK: - Text
 
     private var recordTitle: String {
         if recorder.isFinishing { return "Finishing…" }
-        if recorder.isRecording { return "Listening… tap to finish" }
+        if recorder.isRecording { return "Stop recording" }
         if recorder.isPreparing { return "Getting ready…" }
-        return description.isEmpty ? "Tap to describe what you taste" : "Tap to add more"
+        return "Voice notes"
     }
 
     private var recordHint: String {
         if recorder.isRecording { return "Talk naturally. Pauses are fine." }
         if recorder.isPreparing { return "The first time, the speech model may take a moment to download." }
-        if notes.isEmpty { return "Say what it reminds you of, e.g. “juicy, like blueberries, with a black tea finish”. Your notes fill in automatically." }
-        return "Describe more and any new notes are added."
+        return "Finishing transcription…"
     }
 
     // MARK: - Actions
@@ -228,10 +235,12 @@ struct VoiceNotesInput: View {
 
     private func parse() async {
         let text = trimmed
-        guard !text.isEmpty else { return }
-        isParsing = true
-        defer { isParsing = false }
+        // Tapping Extract also ends editing. Both events can request the same parse.
+        guard !text.isEmpty, text != lastParsed, parsingText != text else { return }
+        parsingText = text
+        defer { if parsingText == text { parsingText = nil } }
         let result = await TastingNoteParser.notes(from: text)
+        guard parsingText == text, trimmed == text else { return }
         lastParsed = text
         let added = result.notes.filter { note in
             !notes.contains { $0.caseInsensitiveCompare(note) == .orderedSame }

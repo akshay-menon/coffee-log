@@ -41,6 +41,7 @@ enum SampleData {
             ]),
         ]
         for (index, (coffee, cups)) in extras.enumerated() {
+            coffee.printNumber = index + 3
             if index == 2 { coffee.isFinished = true }
             coffee.roastDate = .now.addingTimeInterval(-86_400 * Double(7 + index * 6))
             context.insert(coffee)
@@ -108,6 +109,7 @@ enum SampleData {
 
     private static func insertBasicSamples(into context: ModelContext) {
         let ethiopia = Coffee(name: "Guji Hambela", roaster: "Local Roastery", origin: "Ethiopia")
+        ethiopia.printNumber = 1
         ethiopia.region = "Guji"
         ethiopia.variety = "Heirloom"
         ethiopia.process = .natural
@@ -119,6 +121,7 @@ enum SampleData {
         context.insert(ethiopia)
 
         let colombia = Coffee(name: "La Esperanza", roaster: "Local Roastery", origin: "Colombia")
+        colombia.printNumber = 6
         colombia.region = "Huila"
         colombia.variety = "Caturra"
         colombia.process = .washed
@@ -130,6 +133,7 @@ enum SampleData {
         context.insert(colombia)
 
         let freshBag = Coffee(name: "Finca El Paraíso", roaster: "Northside", origin: "Colombia")
+        freshBag.printNumber = 2
         freshBag.region = "Cauca"
         freshBag.variety = "Pink Bourbon"
         freshBag.process = .honey

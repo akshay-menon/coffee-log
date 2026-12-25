@@ -47,7 +47,7 @@ nonisolated enum KeychainStore {
 nonisolated enum APIKeyStore {
     private static let account = "anthropic-api-key"
 
-    static var current: String? {
+    @concurrent static func load() async -> String? {
         guard let key = KeychainStore.read(account)?.trimmingCharacters(in: .whitespacesAndNewlines),
               !key.isEmpty else { return nil }
         return key

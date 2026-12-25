@@ -2,32 +2,61 @@ import SwiftData
 import SwiftUI
 import UIKit
 
+private struct FavoriteFlavor: Hashable {
+    let note: String
+}
+
 /// A quick overview of what you drink and what you like.
 struct InsightsView: View {
+    @Binding var path: NavigationPath
+    @State private var report: TasteInsights?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var type
     @Query(sort: \Coffee.addedAt, order: .reverse) private var coffees: [Coffee]
 
     var body: some View {
-        NavigationStack {
-            let insights = TasteInsights(coffees: coffees)
-            Group {
-                if insights.cupCount == 0 {
+        let bags = coffees.map(TasteInsights.Bag.init)
+        NavigationStack(path: $path) {
+            PrintList {
+                PrintMasthead(title: "Insights") {}
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                    .listRowSeparator(.hidden)
+                if bags.allSatisfy({ $0.cups.isEmpty }) {
                     ContentUnavailableView(
                         "No insights yet",
                         systemImage: "chart.bar.xaxis",
                         description: Text("Log a few cups and your patterns will show up here.")
                     )
+                    .listRowSeparator(.hidden)
+                } else if let insights = report {
+                    palatePrint(insights)
+                    overview(insights)
+                    palateProgress(insights)
+                    topCoffees(insights)
+                    flavorFamilies(insights)
+                    favoriteNotes(insights)
+                    origins(insights)
                 } else {
-                    List {
-                        overview(insights)
-                        palateProgress(insights)
-                        topCoffees(insights)
-                        flavorFamilies(insights)
-                        favoriteNotes(insights)
-                        origins(insights)
-                    }
+                    ProgressView("Preparing insights…")
+                        .frame(maxWidth: .infinity)
+                        .listRowSeparator(.hidden)
                 }
             }
-            .navigationTitle("Insights")
+            .task(id: bags) {
+                // Reappearing after a tab switch should reuse the previous report.
+                guard report?.bags != bags else { return }
+                let result = await TasteInsights.calculate(bags)
+                guard !Task.isCancelled else { return }
+                report = result
+            }
+            .indexMastheadBackground()
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: FavoriteFlavor.self) { flavor in
+                Daybook(favoritesOnly: .constant(true), note: flavor.note)
+                    .navigationTitle("Favorite cups")
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+            .navigationDestination(for: Tasting.self) { TastingDetailView(tasting: $0) }
             .navigationDestination(for: Coffee.self) { coffee in
                 CoffeeDetailView(coffee: coffee)
             }
@@ -36,9 +65,57 @@ struct InsightsView: View {
 
     // MARK: - Sections
 
+    @ViewBuilder
+    private func palatePrint(_ insights: TasteInsights) -> some View {
+        if let first = insights.favoriteNotes.first {
+            NavigationLink(value: FavoriteFlavor(note: first.note)) {
+                PalatePoster(item: first)
+            }
+            .navigationLinkIndicatorVisibility(.hidden)
+            .listRowSeparator(.hidden)
+            ForEach(insights.favoriteNotes.dropFirst().prefix(2)) { item in
+                flavorLink(item)
+            }
+        } else {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Your palate print").font(.title2.bold()).tracking(-0.6)
+                    Text("Log a flavor in a cup rated 4★ or higher to see it here.")
+                        .font(.subheadline)
+                }
+                Spacer(minLength: 0)
+                PrintTile(style: BagPrint(number: 2), size: 76)
+            }
+            .padding(14)
+            .foregroundStyle(.black)
+            .background(BagPrint(number: 2).color)
+            .listRowSeparator(.hidden)
+        }
+    }
+
+    private func flavorLink(_ item: TasteInsights.NoteCount) -> some View {
+        NavigationLink(value: FavoriteFlavor(note: item.note)) {
+            HStack(spacing: 12) {
+                PrintTile(style: .flavor(item.note), size: 38)
+                Text(item.note).font(.headline)
+                Spacer()
+                Text("\(item.count) \(item.count == 1 ? "cup" : "cups")")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(Color.secondaryInk)
+            }
+        }
+    }
+
+    private func accent(_ insights: TasteInsights) -> Color {
+        let print = insights.favoriteNotes.first.map { BagPrint.flavor($0.note) } ?? BagPrint(number: 1)
+        return print.tint(scheme)
+    }
+
     private func overview(_ insights: TasteInsights) -> some View {
-        Section {
-            HStack(spacing: 0) {
+        let layout = type >= .xxLarge ? AnyLayout(VStackLayout(spacing: 8))
+                                     : AnyLayout(HStackLayout(spacing: 0))
+        return Section {
+            layout {
                 StatTile(value: "\(insights.coffeeCount)", label: insights.coffeeCount == 1 ? "coffee" : "coffees")
                 Divider()
                 StatTile(value: "\(insights.cupCount)", label: insights.cupCount == 1 ? "cup" : "cups")
@@ -48,7 +125,10 @@ struct InsightsView: View {
                     label: "avg rating"
                 )
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, 12)
+            .overlay(alignment: .top) { Rectangle().frame(height: 1) }
+            .overlay(alignment: .bottom) { Rectangle().frame(height: 1) }
+            .listRowSeparator(.hidden)
         }
     }
 
@@ -62,46 +142,45 @@ struct InsightsView: View {
                             .stroke(Color(.tertiarySystemFill), lineWidth: 7)
                         Circle()
                             .trim(from: 0, to: progress.matchRate)
-                            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                            .stroke(accent(insights), style: StrokeStyle(lineWidth: 7, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         Text(progress.matchRate.formatted(.percent.precision(.fractionLength(0))))
                             .font(.subheadline.weight(.bold).monospacedDigit())
                     }
-                    .frame(width: 58, height: 58)
+                    .frame(width: 62, height: 62)
+                    .dynamicTypeSize(...DynamicTypeSize.large)
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text("\(progress.hitCount) of \(progress.totalProducerNotes) roaster notes spotted")
                             .font(.subheadline.weight(.semibold))
                         Text("\(progress.exactHits) exact · \(progress.closeHits) close · \(progress.approximateHits) approximate, in \(progress.evaluatedCups) \(progress.evaluatedCups == 1 ? "cup" : "cups")")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondaryInk)
                     }
                 }
                 .padding(.vertical, 4)
 
-                PalateTrendChart(trend: progress.trend)
+                PalateTrendChart(trend: progress.trend, accent: accent(insights))
                     .padding(.vertical, 4)
 
                 if !progress.strongFamilies.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Families you spot reliably")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondaryInk)
                         FlowLayout(spacing: 6) {
                             ForEach(progress.strongFamilies) { family in
                                 HStack(spacing: 5) {
-                                    Circle()
-                                        .fill(family.color)
-                                        .frame(width: 8, height: 8)
+                                    PrintTile(style: .family(family.name), size: 16)
                                     Text(family.name)
                                         .font(.caption.weight(.medium))
                                     Text("\(family.hits)/\(family.total)")
                                         .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Color.secondaryInk)
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
-                                .background(family.color.opacity(0.14), in: Capsule())
+                                .background(BagPrint.family(family.name).color.opacity(0.16), in: Rectangle())
                             }
                         }
                     }
@@ -112,13 +191,13 @@ struct InsightsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Notes to watch for next")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondaryInk)
                         NoteChips(notes: progress.missedNotes.map(\.note))
                     }
                     .padding(.vertical, 4)
                 }
             } header: {
-                Text("Palate progress")
+                PrintHeading("Palate progress")
             } footer: {
                 Text("Counts a roaster's note as spotted if you found it, something very close, or another flavor in its family.")
             }
@@ -127,29 +206,32 @@ struct InsightsView: View {
 
     @ViewBuilder
     private func topCoffees(_ insights: TasteInsights) -> some View {
-        if !insights.topCoffees.isEmpty {
-            Section("Your top coffees") {
-                ForEach(Array(insights.topCoffees.enumerated()), id: \.element.persistentModelID) { index, coffee in
+        let ranked = insights.topCoffees.compactMap { id in
+            coffees.first { $0.persistentModelID == id }
+        }
+        if !ranked.isEmpty {
+            Section(header: PrintHeading("Your top coffees")) {
+                ForEach(Array(ranked.enumerated()), id: \.element.persistentModelID) { index, coffee in
                     NavigationLink(value: coffee) {
                         HStack(spacing: 12) {
                             Text("\(index + 1)")
                                 .font(.headline.monospacedDigit())
-                                .foregroundStyle(Color(.secondaryLabel))
+                                .foregroundStyle(Color.secondaryInk)
                                 .frame(width: 18)
-                            CoffeeThumbnail(data: coffee.photoData, size: 40)
+                            PrintTile(style: coffee.printStyle, size: 40)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(coffee.displayName)
                                     .font(.subheadline.weight(.semibold))
-                                    .fontDesign(.serif)
+                                    .tracking(-0.4)
                                 Text([coffee.origin, coffee.process.label].filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.caption)
-                                    .foregroundStyle(Color(.secondaryLabel))
+                                    .foregroundStyle(Color.secondaryInk)
                             }
                             Spacer()
                             if let rating = coffee.averageRating {
                                 Label(rating.formatted(.number.precision(.fractionLength(1))), systemImage: "star.fill")
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.orange)
+                                    .foregroundStyle(.primary)
                             }
                         }
                     }
@@ -169,17 +251,21 @@ struct InsightsView: View {
                         let ratingLabel = family.averageRating.map {
                             " · ★ " + $0.formatted(.number.precision(.fractionLength(1)))
                         } ?? ""
-                        HorizontalBarRow(
-                            title: family.name,
-                            detail: cupsLabel + ratingLabel,
-                            fraction: Double(family.cups) / Double(maxCups),
-                            color: family.color
-                        )
+                        HStack(spacing: 12) {
+                            let style = BagPrint.family(family.name)
+                            PrintTile(style: style, size: 36)
+                            HorizontalBarRow(
+                                title: family.name,
+                                detail: cupsLabel + ratingLabel,
+                                fraction: Double(family.cups) / Double(maxCups),
+                                color: style.tint(scheme)
+                            )
+                        }
                     }
                 }
                 .padding(.vertical, 6)
             } header: {
-                Text("Flavor families you notice")
+                PrintHeading("Flavor families you notice")
             } footer: {
                 Text("How many cups each family showed up in, and your average rating for those cups.")
             }
@@ -188,23 +274,13 @@ struct InsightsView: View {
 
     @ViewBuilder
     private func favoriteNotes(_ insights: TasteInsights) -> some View {
-        if !insights.favoriteNotes.isEmpty {
+        if insights.favoriteNotes.count > 3 {
             Section {
-                FlowLayout(spacing: 6) {
-                    ForEach(insights.favoriteNotes) { item in
-                        HStack(spacing: 4) {
-                            NoteChip(note: item.note)
-                            if item.count > 1 {
-                                Text("×\(item.count)")
-                                    .font(.caption2)
-                                    .foregroundStyle(Color(.secondaryLabel))
-                            }
-                        }
-                    }
+                ForEach(insights.favoriteNotes.dropFirst(3)) { item in
+                    flavorLink(item)
                 }
-                .padding(.vertical, 4)
             } header: {
-                Text("In your favorite cups")
+                PrintHeading("More notes in your favorite cups")
             } footer: {
                 Text("Notes from cups you rated 4★ or higher.")
             }
@@ -223,17 +299,62 @@ struct InsightsView: View {
                             title: origin.name,
                             detail: "\(ratingLabel) · \(cupsLabel)",
                             fraction: min(max(origin.averageRating / 5.0, 0), 1),
-                            color: Color.accentColor
+                            color: accent(insights)
                         )
                     }
                 }
                 .padding(.vertical, 6)
             } header: {
-                Text("Origins you enjoy")
+                PrintHeading("Origins you enjoy")
             } footer: {
                 Text("Your average rating out of 5 for cups from each country.")
             }
         }
+    }
+}
+
+private struct PalatePoster: View {
+    let item: TasteInsights.NoteCount
+    @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 48
+
+    var body: some View {
+        let style = BagPrint.flavor(item.note)
+        let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                                     : AnyLayout(HStackLayout(spacing: 12))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("In cups rated 4★ or higher")
+                Spacer()
+                Text("№ 01").fixedSize()
+            }
+            .printCaption()
+            .padding([.top, .horizontal], 14)
+            layout {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(item.note)
+                        .font(.system(size: item.note.count > 10 ? titleSize * 0.74 : titleSize, weight: .bold))
+                        .tracking(-1.4)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("\(item.count) \(item.count == 1 ? "cup" : "cups")").font(.headline)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                PrintTile(style: style, size: type >= .xxLarge ? 76 : 114)
+            }
+            .padding(14)
+            HStack {
+                Text("See these cups")
+                Spacer()
+                Image(systemName: "arrow.right")
+            }
+            .font(.headline)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .overlay(alignment: .top) { Rectangle().frame(height: 1.5) }
+        }
+        .foregroundStyle(.black)
+        .background(style.color)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -248,19 +369,17 @@ private struct HorizontalBarRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
                     .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
                 Spacer(minLength: 8)
                 Text(detail)
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .foregroundStyle(Color.secondaryInk)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule()
+                    Rectangle()
                         .fill(Color(.tertiarySystemFill))
-                    Capsule()
-                        .fill(color.gradient)
+                    Rectangle()
+                        .fill(color)
                         .frame(width: max(geo.size.width * fraction, 8))
                 }
             }
@@ -276,16 +395,16 @@ private struct StatTile: View {
     var body: some View {
         VStack(spacing: 2) {
             Text(value)
-                .font(.title2.weight(.semibold))
+                .font(.title3.bold())
             Text(label)
-                .font(.caption)
-                .foregroundStyle(Color(.secondaryLabel))
+                .printCaption()
         }
         .frame(maxWidth: .infinity)
     }
 }
 
 #Preview {
-    InsightsView()
+    @Previewable @State var path = NavigationPath()
+    InsightsView(path: $path)
         .modelContainer(SampleData.container)
 }

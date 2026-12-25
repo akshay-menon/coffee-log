@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+<path d="M60 60Q30 42 48 1L64 1Q44 28 60 60Z" transform="rotate(0 60 60)"/>
+<path d="M60 60Q30 42 48 1L64 1Q44 28 60 60Z" transform="rotate(30 60 60)"/>
+<path d="M60 60Q30 42 48 1L64 1Q44 28 60 60Z" transform="rotate(60 60 60)"/>
+<path d="M60 60Q30 42 48 1L64 1Q44 28 60 60Z" transform="rotate(90 60 60)"/>
+<path d="M60 60Q30 42 48 1L64 1Q44 28 60 60Z" transform="rotate(120 60 60)"/>
+<path d="M60 60Q30 42 48 1L64 1Q44 28 60 60Z" transform="rotate(150 60 60)"/>
+<path d="M60 60Q30 42 48 1L64 1Q44 28 60 60Z" transform="rotate(180 60 60)"/>
+<path d="M60 60Q30 42 48 1L64 1Q44 28 60 60Z" transform="rotate(210 60 60)"/>
+<path d="M60 60Q30 42 48 1L64 1Q44 28 60 60Z" transform="rotate(240 60 60)"/>
+<path d="M60 60Q30 42 48 1L64 1Q44 28 60 60Z" transform="rotate(270 60 60)"/>
+<path d="M60 60Q30 42 48 1L64 1Q44 28 60 60Z" transform="rotate(300 60 60)"/>
+<path d="M60 60Q30 42 48 1L64 1Q44 28 60 60Z" transform="rotate(330 60 60)"/>
+</svg>

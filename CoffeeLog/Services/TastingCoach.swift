@@ -117,13 +117,14 @@ final class TastingCoachSession {
     }
 
     private func requestTurn() async {
-        guard let key = APIKeyStore.current else {
+        guard !isThinking else { return }
+        isThinking = true
+        defer { isThinking = false }
+        guard let key = await APIKeyStore.load() else {
             errorMessage = ClaudeError.missingKey.localizedDescription
             return
         }
-        isThinking = true
         errorMessage = nil
-        defer { isThinking = false }
         do {
             let json = try await ClaudeClient(apiKey: key).structuredResponse(
                 system: Self.systemPrompt(for: context),

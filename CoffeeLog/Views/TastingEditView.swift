@@ -17,10 +17,15 @@ struct TastingEditView: View {
 
     let coffee: Coffee
     let tasting: Tasting?
+    private let lastCup: Tasting?
+    private let recipeDate: Date?
 
     @State private var phase: Phase
-    @State private var isAdjustingRecipe = false
+    @FocusState private var editingGrind: Bool
     @State private var showingReasoning = false
+    @State private var lastCupExpanded = false
+    @State private var stepsExpanded = true
+    @Environment(\.dynamicTypeSize) private var type
 
     @State private var date: Date
     @State private var rating: Int
@@ -53,14 +58,17 @@ struct TastingEditView: View {
     @State private var filledRecipe: RecipeValues
 
     private static let fixesRatioKey = "fixesBrewRatio"
-    private static let adjustPanelHeight: CGFloat = 470
     private static let doseRange = 5.0...40.0
     private static let waterRange = 50.0...500.0
     private static let ratioRange = 4.0...25.0
 
-    init(coffee: Coffee, tasting: Tasting? = nil) {
+    init(coffee: Coffee, tasting: Tasting? = nil, repeating source: Tasting? = nil) {
         self.coffee = coffee
         self.tasting = tasting
+        // A repeat is a fresh log. Only its recipe comes from the original cup.
+        recipeDate = source?.date
+        let shouldPlan = tasting == nil && source == nil
+        lastCup = shouldPlan ? coffee.latestTasting : nil
         _phase = State(initialValue: tasting == nil ? .brew : .taste)
         _date = State(initialValue: tasting?.date ?? .now)
         _rating = State(initialValue: tasting?.rating ?? 0)
@@ -76,13 +84,13 @@ struct TastingEditView: View {
 
         // A new cup starts from the planned recipe if there's a current one, else the last cup,
         // else the coffee guide's suggested recipe.
-        let savedPlan = tasting == nil ? coffee.currentBrewPlan : nil
+        let savedPlan = shouldPlan ? coffee.currentBrewPlan : nil
         let values: RecipeValues
-        if let tasting {
-            values = RecipeValues(tasting)
+        if let original = tasting ?? source {
+            values = RecipeValues(original)
         } else if let savedPlan {
             values = RecipeValues(savedPlan)
-        } else if let last = coffee.sortedTastings.first {
+        } else if let last = lastCup {
             values = RecipeValues(last)
         } else if let suggested = coffee.guide?.recipe {
             values = RecipeValues(suggested)
@@ -130,7 +138,7 @@ struct TastingEditView: View {
     /// The recipe that `reasoningContent` describes.
     private var suggestedRecipe: RecipeValues? {
         if let plan { return RecipeValues(plan) }
-        if coffee.sortedTastings.isEmpty, let guide = coffee.guide { return RecipeValues(guide.recipe) }
+        if lastCup == nil && tasting == nil && recipeDate == nil, let guide = coffee.guide { return RecipeValues(guide.recipe) }
         return nil
     }
 
@@ -138,14 +146,16 @@ struct TastingEditView: View {
         if let plan {
             return RecipeReasoning(
                 title: "Today's recipe",
+                aim: plan.brief?.nextBrew,
                 summary: plan.summary,
                 technique: plan.technique,
                 reasons: plan.reasons
             )
         }
-        if coffee.sortedTastings.isEmpty, let guide = coffee.guide {
+        if lastCup == nil && tasting == nil && recipeDate == nil, let guide = coffee.guide {
             return RecipeReasoning(
                 title: "Starting recipe",
+                aim: guide.brewAim,
                 summary: guide.approach,
                 technique: guide.recipe.technique,
                 reasons: guide.reasons
@@ -157,49 +167,58 @@ struct TastingEditView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("Step", selection: $phase.animation(.snappy)) {
+                HStack(spacing: 8) {
+                    Text(tasting == nil ? coffee.displayName : "Edit cup")
+                        .font(.title.bold())
+                        .tracking(-0.9)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.title3.weight(.medium))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close without saving")
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 6)
+                .padding(.vertical, 8)
+
+                HStack(spacing: 0) {
                     ForEach(Phase.allCases) { step in
-                        Text(step.rawValue).tag(step)
+                        let selected = phase == step
+                        Button { phase = step } label: {
+                            Text(step.rawValue)
+                                .font(.headline)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .foregroundStyle(selected ? Color.black : Color.primary)
+                                .background(selected ? coffee.printStyle.color : Color.paper, ignoresSafeAreaEdges: [])
+                                .overlay(alignment: .bottom) {
+                                    if selected { Rectangle().fill(.black).frame(height: 3) }
+                                }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.vertical, 10)
-                .background(Color(.systemGroupedBackground))
-
-                Form {
-                    switch phase {
-                    case .brew:
+                Divider()
+                if phase == .brew {
+                    ScrollView {
                         brewSections
-                    case .taste:
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                } else {
+                    PrintList {
                         tasteSections
                     }
                 }
+                footer
             }
-            // The recipe stays undimmed behind the adjust panel, so a tap on it closes the panel
-            // instead of reaching the form.
-            .overlay {
-                if isAdjustingRecipe {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture { isAdjustingRecipe = false }
-                        .accessibilityHidden(true)
-                }
-            }
-            .animation(.snappy, value: isAdjustingRecipe)
-            .navigationTitle(tasting == nil ? coffee.displayName : "Edit cup")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .disabled(isAdjustingRecipe)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
-                        .disabled(isAdjustingRecipe)
-                }
-            }
-            .sheet(isPresented: $isAdjustingRecipe) { adjustPanel }
+            .background(Color.paper.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingReasoning) {
                 if let reasoning = reasoningContent {
                     RecipeReasoningSheet(reasoning: reasoning)
@@ -214,83 +233,176 @@ struct TastingEditView: View {
             }
             .task { await planIfNeeded() }
         }
+        .printTheme(coffee.printStyle)
     }
 
     // MARK: - Brew phase
 
-    @ViewBuilder
     private var brewSections: some View {
-        Section {
-            recipeSummaryGrid
-                .padding(.vertical, 4)
-
-            if tasting == nil {
-                recommendationRow
-                    .opacity(behindPanelOpacity)
+        VStack(alignment: .leading, spacing: 0) {
+            let last = lastCup
+            let showGuidance = tasting == nil && (last != nil || reasoningContent != nil)
+            if let recipeDate {
+                HStack {
+                    Text("Recipe from").printCaption()
+                    Spacer()
+                    Text(recipeDate, format: .dateTime.day().month().year().hour().minute())
+                        .font(.subheadline.weight(.semibold))
+                }
+                .padding(14)
+                .foregroundStyle(.black)
+                .background(coffee.printStyle.color)
+                .padding([.horizontal, .top], 16)
+            } else if showGuidance {
+                recipeGuidance(last: last)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 14)
+            } else {
+                brewBagDetails
             }
 
-            recipeActions
-                .opacity(behindPanelOpacity)
-        } header: {
-            Text("AeroPress recipe")
-        }
-
-        if tasting == nil {
-            Section {
-                Button {
-                    withAnimation(.snappy) { phase = .taste }
-                } label: {
-                    HStack {
-                        Text("Ready to taste")
-                            .font(.headline)
-                        Image(systemName: "arrow.right")
-                            .font(.subheadline.weight(.semibold))
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("AeroPress").font(.headline)
+                    Spacer()
+                    Picker("Orientation", selection: $inverted) {
+                        Text("Upright").tag(false)
+                        Text("Inverted").tag(true)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(minHeight: 44)
                 }
-                .buttonStyle(.borderedProminent)
-                .opacity(behindPanelOpacity)
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
+                recipeSummaryGrid
+                HStack {
+                    Text("Grind").font(.body.weight(.medium))
+                    TextField("Set grind", text: $grindSetting)
+                        .accessibilityLabel("Grind setting")
+                        .multilineTextAlignment(.trailing)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .focused($editingGrind)
+                        .submitLabel(.done)
+                        .onSubmit { editingGrind = false }
+                    Image(systemName: "pencil")
+                        .foregroundStyle(.tint)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .onTapGesture { editingGrind = true }
+                Divider()
+
+                if tasting == nil {
+                    brewSteps
+                    if showGuidance || recipeDate != nil { brewBagDetails.padding(.top, 10) }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private var brewBagDetails: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(coffee.printStyle.serial)
+                Spacer()
+                Text(coffee.roaster).multilineTextAlignment(.trailing)
+            }
+            .printCaption()
+            if tasting != nil {
+                Text(coffee.displayName)
+                    .font(.largeTitle.bold()).tracking(-1.3)
+            }
+            Text([coffee.origin, coffee.process.label].filter { !$0.isEmpty }.joined(separator: " · "))
+                .font(.subheadline)
+        }
+        .foregroundStyle(.black)
+        .padding(16)
+        .background(coffee.printStyle.color)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            if phase == .brew {
+                Button(action: save) {
+                    Text("Save")
+                        .font(.headline)
+                        .padding(.horizontal, 22)
+                        .frame(minHeight: 52)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .strokeBorder(Color.primary, lineWidth: 1.25)
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Saves the cup with its current recipe and tasting notes")
+                Button { phase = .taste } label: {
+                    footerLabel("Taste", icon: "arrow.right")
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button(action: save) {
+                    footerLabel(tasting == nil ? "Save cup" : "Save changes", icon: "checkmark")
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.paper)
+    }
+
+    private func footerLabel(_ title: String, icon: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Image(systemName: icon).accessibilityHidden(true)
+        }
+        .font(.headline)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .foregroundStyle(Color.paper)
+        .background(Color.primary, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .contentShape(Rectangle())
+    }
+
+    private var brewSteps: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                stepsExpanded.toggle()
+            } label: {
+                HStack {
+                    Image(systemName: stepsExpanded ? "chevron.down" : "chevron.right")
+                    Text("Brew steps").printCaption()
+                    Spacer()
+                    Text(brewTimeLabel).monospacedDigit()
+                }
+                .font(.subheadline.bold())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(stepsExpanded ? "Expanded" : "Collapsed")
+            if stepsExpanded {
+                brewStep("01", "Add \(doseGrams.formatted()) g of coffee")
+                brewStep("02", "Pour \(waterGrams.formatted()) g of water at \(waterTempC.formatted()) °C")
+                brewStep("03", "Finish pressing by \(brewTimeLabel)")
             }
         }
     }
 
-    /// What the adjust panel covers fades out while it's up, so it doesn't show through.
-    private var behindPanelOpacity: Double { isAdjustingRecipe ? 0 : 1 }
-
-    /// The recipe controls, in a panel short enough to leave the recipe tiles in view above it.
-    private var adjustPanel: some View {
-        NavigationStack {
-            Form {
-                ratioRow
-                weightStepper("Dose", value: "\(doseGrams.formatted()) g") { amounts(steppingDoseUp: $0) }
-                weightStepper("Water", value: "\(waterGrams.formatted()) g") { amounts(steppingWaterUp: $0) }
-                Stepper(value: $waterTempC, in: 70...100, step: 1) {
-                    LabeledContent("Temperature", value: "\(waterTempC.formatted()) °C")
-                }
-                Stepper(value: $brewSeconds, in: 15...600, step: 15) {
-                    LabeledContent("Brew time", value: brewTimeLabel)
-                }
-                LabeledContent("Grind") {
-                    TextField("e.g. 2.1", text: $grindSetting)
-                        .multilineTextAlignment(.trailing)
-                }
-                Toggle("Inverted", isOn: $inverted)
-            }
-            .contentMargins(.top, 8, for: .scrollContent)
-            .navigationTitle("Adjust recipe")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { isAdjustingRecipe = false }
-                }
-            }
+    private func brewStep(_ number: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(number).printCaption()
+            Spacer()
+            Text(text).multilineTextAlignment(.trailing)
         }
-        .presentationDetents([.height(Self.adjustPanelHeight), .large])
-        .presentationBackgroundInteraction(.enabled(upThrough: .height(Self.adjustPanelHeight)))
-        .presentationDragIndicator(.visible)
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Coffee, water and ratio
@@ -303,17 +415,22 @@ struct TastingEditView: View {
 
     /// The ratio, with a lock that ties the coffee and water together at that ratio.
     private var ratioRow: some View {
-        amountStepper { amounts(steppingRatioUp: $0) } label: {
-            LabeledContent("Ratio") {
-                HStack(spacing: 8) {
-                    Text(ratioLabel)
-                    ratioLock
-                }
+        let layout = type >= .xxLarge ? AnyLayout(VStackLayout(spacing: 0))
+                                      : AnyLayout(HStackLayout(spacing: 1))
+        return layout {
+            HStack(spacing: 4) {
+                Text("Ratio").printCaption()
+                ratioLock
             }
+            .padding(.leading, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            recipeControls("Ratio", ratioLabel,
+                           down: amounts(steppingRatioUp: false).map { a in { set(a) } },
+                           up: amounts(steppingRatioUp: true).map { a in { set(a) } })
         }
-        // The stepper reads as one element, which hides the lock from VoiceOver, so offer it as an action.
-        .accessibilityAction(named: isRatioFixed ? "Unlock ratio" : "Lock ratio") { isRatioFixed.toggle() }
-        .accessibilityHint(isRatioFixed ? "Locked: coffee and water change together" : "Unlocked")
+        .padding(.vertical, 3)
+        .background(Color.paper)
         .sensoryFeedback(.impact(weight: .light), trigger: isRatioFixed)
         .onChange(of: isRatioFixed) { _, isFixed in
             if tasting == nil { UserDefaults.standard.set(isFixed, forKey: Self.fixesRatioKey) }
@@ -327,30 +444,16 @@ struct TastingEditView: View {
             Image(systemName: isRatioFixed ? "lock.fill" : "lock.open")
                 .font(.footnote.weight(.semibold))
                 .contentTransition(.symbolEffect(.replace))
-                .foregroundStyle(isRatioFixed ? Color.accentColor : Color.secondary)
-                .frame(width: 28, height: 28)
-                .background(isRatioFixed ? Color.accentColor.opacity(0.18) : .clear, in: Circle())
-                .contentShape(Rectangle().inset(by: -8))
+                .foregroundStyle(isRatioFixed ? Color.black : Color.secondary)
+                .frame(width: 32, height: 32)
+                .background(isRatioFixed ? coffee.printStyle.color : Color.primary.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 9))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(isRatioFixed ? "Unlock ratio" : "Lock ratio")
-    }
-
-    private func weightStepper(_ label: String, value: String, change: (_ up: Bool) -> Amounts?) -> some View {
-        amountStepper(change: change) { LabeledContent(label, value: value) }
-    }
-
-    /// A stepper whose buttons turn off when the change would take the coffee or water out of range.
-    private func amountStepper(
-        change: (_ up: Bool) -> Amounts?, @ViewBuilder label: () -> some View
-    ) -> some View {
-        let up = change(true)
-        let down = change(false)
-        return Stepper(
-            label: label,
-            onIncrement: up.map { amounts in { set(amounts) } },
-            onDecrement: down.map { amounts in { set(amounts) } }
-        )
+        .accessibilityHint(isRatioFixed ? "Coffee and water change together" : "Coffee and water change independently")
     }
 
     private func set(_ amounts: Amounts) {
@@ -393,126 +496,202 @@ struct TastingEditView: View {
     }
 
     private var recipeSummaryGrid: some View {
-        let columns = [
-            GridItem(.flexible(), spacing: 8),
-            GridItem(.flexible(), spacing: 8),
-            GridItem(.flexible(), spacing: 8),
-        ]
-        return LazyVGrid(columns: columns, spacing: 8) {
-            recipeTile("Dose", "\(doseGrams.formatted()) g")
-            recipeTile("Water", "\(waterGrams.formatted()) g", detail: ratioLabel)
-            recipeTile("Temp", "\(waterTempC.formatted()) °C")
-            recipeTile("Time", brewTimeLabel)
-            recipeTile("Grind", grindSetting.isEmpty ? "–" : grindSetting)
-            recipeTile("Method", inverted ? "Inverted" : "Standard")
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 1),
+                            count: type >= .xxLarge ? 1 : 2)
+        return VStack(spacing: 1) {
+            ratioRow
+            LazyVGrid(columns: columns, spacing: 1) {
+                amountTile("Coffee", "\(doseGrams.formatted()) g") { amounts(steppingDoseUp: $0) }
+                amountTile("Water", "\(waterGrams.formatted()) g") { amounts(steppingWaterUp: $0) }
+                recipeTile("Temp", "\(waterTempC.formatted()) °C",
+                           down: waterTempC > 70 ? { waterTempC -= 1 } : nil,
+                           up: waterTempC < 100 ? { waterTempC += 1 } : nil)
+                recipeTile("Time", brewTimeLabel,
+                           down: brewSeconds > 15 ? { brewSeconds = max(15, brewSeconds - 15) } : nil,
+                           up: brewSeconds < 600 ? { brewSeconds = min(600, brewSeconds + 15) } : nil)
+            }
         }
+        .padding(1)
+        .background(Color.primary)
     }
 
-    /// Tapping any tile opens the adjust panel.
-    private func recipeTile(_ label: String, _ value: String, detail: String? = nil) -> some View {
-        Button {
-            isAdjustingRecipe = true
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(value)
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    if let detail {
-                        Text(detail)
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+    private func amountTile(_ title: String, _ value: String, change: (Bool) -> Amounts?) -> some View {
+        recipeTile(title, value, down: change(false).map { a in { set(a) } },
+                   up: change(true).map { a in { set(a) } })
+    }
+
+    private func recipeTile(_ title: String, _ value: String, down: (() -> Void)?, up: (() -> Void)?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).printCaption().padding(.horizontal, 10).padding(.top, 8)
+            recipeControls(title, value, down: down, up: up)
+        }
+        .background(Color.paper)
+    }
+
+    private func recipeControls(_ title: String, _ value: String, down: (() -> Void)?, up: (() -> Void)?) -> some View {
+        HStack(spacing: 0) {
+            changeButton("minus", label: "Decrease \(title)", action: down)
+            Text(value)
+                .font(.body.bold().monospacedDigit())
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("\(title), \(value)")
+            changeButton("plus", label: "Increase \(title)", action: up)
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens Adjust recipe")
     }
 
-    @ViewBuilder
-    private var recommendationRow: some View {
-        if let reasoning = reasoningContent {
-            let adjustedFrom = suggestedRecipe.flatMap { $0 == currentRecipe ? nil : $0 }
-            VStack(alignment: .leading, spacing: 8) {
-                // The text below keeps describing the original suggestion, so say when the recipe has moved on.
-                if adjustedFrom != nil {
-                    Text("Adjusted from the suggestion")
-                        .font(.subheadline.weight(.semibold))
-                }
-                Text(reasoning.summary)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 14) {
-                    if !reasoning.reasons.isEmpty || !reasoning.technique.isEmpty {
-                        Button("Why this recipe?") {
-                            showingReasoning = true
-                        }
-                        .font(.subheadline.weight(.medium))
-                        .buttonStyle(.borderless)
-                    }
-                    if let adjustedFrom {
-                        Button("Reset to suggested") {
-                            withAnimation { apply(adjustedFrom) }
-                        }
-                        .font(.subheadline)
-                        .buttonStyle(.borderless)
-                    }
-                }
-            }
-            .padding(.vertical, 2)
+    private func changeButton(_ icon: String, label: String, action: (() -> Void)?) -> some View {
+        Button {
+            action?()
+        } label: {
+            Image(systemName: icon)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
+        .accessibilityLabel(label)
+        .disabled(action == nil)
     }
 
-    /// The two ways to change the recipe: have Claude work out a new one from earlier cups, or do it by hand.
-    private var recipeActions: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if tasting == nil, !coffee.sortedTastings.isEmpty {
+    private func recipeGuidance(last: Tasting?) -> some View {
+        let suggestion = suggestedRecipe
+        let adjusted = suggestion.map { $0 != currentRecipe } ?? false
+        return VStack(alignment: .leading, spacing: 8) {
+            if let last {
+                lastCupNotes(last)
+                Rectangle().frame(height: 1)
+            }
+
+            if let reasoning = reasoningContent {
+                HStack {
+                    Text(last == nil ? "Starting recipe" : "Next brew")
+                        .printCaption()
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if !reasoning.summary.isEmpty || !reasoning.reasons.isEmpty || !reasoning.technique.isEmpty {
+                        Button { showingReasoning = true } label: {
+                            HStack(spacing: 4) {
+                                Text("Why this recipe?")
+                                Image(systemName: "chevron.right").font(.caption.bold())
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                    }
+                }
+                .padding(.vertical, -4)
+                if let last, let suggestion {
+                    let changes = suggestion.changes(from: last)
+                    if changes.isEmpty {
+                        Text("Keep the same recipe").font(.title3.bold())
+                    } else {
+                        RecipeComparison(changes: changes)
+                    }
+                }
+                if let aim = reasoning.compactAim {
+                    Text(aim).font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if adjusted, let suggestion {
+                    Button {
+                        withAnimation { apply(suggestion) }
+                    } label: {
+                        HStack {
+                            Text("Recipe edited")
+                            Spacer()
+                            Text("Reset to suggested").underline()
+                        }
+                        .frame(minHeight: 44)
+                        .font(.subheadline.weight(.semibold))
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Reset to suggested")
+                }
+            } else if let last, !isPlanning {
+                Text("Next brew").printCaption()
+                Text(currentRecipe == RecipeValues(last) ? "Using your last recipe" : "Using your edits")
+                    .font(.title3.bold())
+            }
+
+            if last != nil {
                 if let planError {
-                    Text(planError)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text(planError).font(.footnote)
                 }
                 Button(action: regenerate) {
                     HStack(spacing: 8) {
                         if isPlanning {
-                            ProgressView().controlSize(.small)
-                            Text("Working it out from your past cups…")
+                            ProgressView().tint(coffee.printStyle.color)
+                            Text("Planning your brew…")
                         } else {
                             Image(systemName: "arrow.clockwise")
-                            Text("Regenerate from past cups")
+                                .foregroundStyle(coffee.printStyle.color)
+                            Text("Regenerate recipe")
                         }
                     }
-                    .font(.subheadline.weight(.medium))
-                    .frame(maxWidth: .infinity, minHeight: 32)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(.black, in: RoundedRectangle(cornerRadius: 12))
                 }
-                .buttonStyle(.bordered)
                 .disabled(isPlanning)
             }
-            Button {
-                isAdjustingRecipe = true
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "slider.horizontal.3")
-                    Text("Adjust recipe")
-                }
-                .font(.subheadline.weight(.medium))
-                .frame(maxWidth: .infinity, minHeight: 32)
-            }
-            .buttonStyle(.bordered)
         }
-        .padding(.vertical, 2)
+        .buttonStyle(.plain)
+        .foregroundStyle(.black)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(coffee.printStyle.color)
+    }
+
+    private func lastCupNotes(_ last: Tasting) -> some View {
+        let notes = [last.comments, last.tastingDescription]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return Button {
+            withAnimation { lastCupExpanded.toggle() }
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text("Last cup").printCaption()
+                    Spacer()
+                    if last.rating > 0 {
+                        Text("\(Image(systemName: "star.fill")) \(Double(last.rating), specifier: "%.1f")")
+                            .font(.subheadline.bold())
+                            .accessibilityLabel("Rated \(last.rating) out of 5")
+                    }
+                    Image(systemName: lastCupExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.bold()).accessibilityHidden(true)
+                }
+                if lastCupExpanded {
+                    ForEach(notes.indices, id: \.self) { i in
+                        Text("“\(notes[i])”").font(.body.weight(.medium))
+                    }
+                    if !last.flavorNotes.isEmpty {
+                        Text(last.flavorNotes.joined(separator: " · ")).font(.subheadline.weight(.medium))
+                    }
+                    Text(RecipeValues(last).description).font(.subheadline.monospacedDigit())
+                } else if let verdict = BrewBrief.concise(plan?.brief?.lastCup, limit: 50)
+                            ?? BrewBrief.concise(notes.first, limit: 50) {
+                    Text(verdict).font(.body.weight(.medium))
+                } else if !last.flavorNotes.isEmpty {
+                    let flavors = last.flavorNotes
+                    let shown = flavors.prefix(2).joined(separator: " · ")
+                    Text(flavors.count > 2 ? "\(shown) +\(flavors.count - 2)" : shown)
+                        .font(.subheadline.weight(.medium))
+                        .lineLimit(2)
+                } else if !notes.isEmpty {
+                    Text("View tasting notes").font(.subheadline)
+                } else {
+                    Text("View previous recipe").font(.subheadline)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .multilineTextAlignment(.leading)
+            .contentShape(Rectangle())
+        }
+        .accessibilityHint(lastCupExpanded ? "Hide last recipe" : "Show last recipe and full notes")
     }
 
     // MARK: - Taste phase
@@ -523,7 +702,7 @@ struct TastingEditView: View {
             VoiceNotesInput(
                 description: $tastingDescription,
                 notes: $flavorNotes,
-                coachContext: coachContext,
+                coachContext: { coachContext },
                 coachTranscript: $coachTranscript
             )
             if !coffee.roasterNotes.isEmpty {
@@ -535,41 +714,61 @@ struct TastingEditView: View {
                     ))
                     .padding(.vertical, 4)
                 } else {
-                    Button("Compare with roaster's notes", systemImage: "eye") {
+                    Button {
                         withAnimation { revealRoasterNotes = true }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "eye")
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Compare with roaster's notes")
+                                    .font(.subheadline.weight(.semibold))
+                                Text("Find your own notes first, then compare.")
+                                    .font(.footnote)
+                                    .foregroundStyle(Color.secondaryInk)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                 }
             }
-        } header: {
-            Text("What do you taste?")
-        } footer: {
-            if !coffee.roasterNotes.isEmpty && !revealRoasterNotes {
-                Text("Find your own notes first, then compare.")
-            }
         }
 
         Section {
-            SensoryScoreRow(label: "Acidity", value: $acidity)
-            SensoryScoreRow(label: "Sweetness", value: $sweetness)
-            SensoryScoreRow(label: "Body", value: $mouthfeel)
-            SensoryScoreRow(label: "Bitterness", value: $bitterness)
+            VStack(spacing: 4) {
+                SensoryScoreRow(label: "Acidity", value: $acidity)
+                SensoryScoreRow(label: "Sweetness", value: $sweetness)
+                SensoryScoreRow(label: "Body", value: $mouthfeel)
+                SensoryScoreRow(label: "Bitterness", value: $bitterness)
+            }
+            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16))
         } header: {
-            Text("Profile")
+            PrintHeading("Profile")
         } footer: {
             Text("Optional — tap any bar to score 1–5, or tap again to clear.")
+                .font(.footnote)
+                .foregroundStyle(Color.secondaryInk)
         }
 
         Section {
-            LabeledContent("Rating") {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Rating · optional").printCaption()
                 RatingView(rating: $rating)
             }
             Toggle("Would buy again", isOn: $wouldBuyAgain)
             DatePicker("Date", selection: $date, in: ...Date.now)
         }
 
-        Section("Comments") {
-            TextField("How was it? What would you change?", text: $comments, axis: .vertical)
-                .lineLimit(3...8)
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Comments · optional").printCaption()
+                TextField("Add a comment", text: $comments, axis: .vertical)
+                    .lineLimit(2...8)
+                    .padding(10)
+                    .border(Color.primary)
+            }
+            .padding(.vertical, 4)
         }
     }
 
@@ -577,33 +776,49 @@ struct TastingEditView: View {
 
     /// Plans the recipe when the form opens, unless there's already a plan made from the current cups.
     private func planIfNeeded() async {
-        guard tasting == nil, plan == nil, !coffee.sortedTastings.isEmpty, APIKeyStore.current != nil else { return }
-        await makePlan(ifUnchangedFrom: filledRecipe)
+        guard tasting == nil, let last = lastCup else { return }
+        if plan != nil { coffee.upgradeVerifiedPlanBasis() }
+        guard let saved = plan else {
+            await makePlan(ifUnchangedFrom: filledRecipe, automatic: true)
+            return
+        }
+        // A legacy plan can be used immediately. Only fill in its missing display text.
+        guard saved.brief == nil,
+              saved.summary.count > 76 || last.comments.count > 50 || last.tastingDescription.count > 50,
+              let brief = try? await BrewPlanGenerator.summarize(saved, last: last),
+              !Task.isCancelled, !isPlanning, plan == saved, coffee.currentBrewPlan == saved else { return }
+        var updated = saved
+        updated.brief = brief
+        coffee.setBrewPlan(updated, verifiedBasis: coffee.brewPlanBasis)
+        // Persist before the user can close the flow and quit, even without logging a cup.
+        try? context.save()
+        plan = updated
     }
 
     private func regenerate() {
-        guard APIKeyStore.current != nil else {
-            showingKeyAlert = true
-            return
-        }
         // They asked for a new recipe, so it replaces whatever is filled in now.
         let recipe = currentRecipe
         Task { await makePlan(ifUnchangedFrom: recipe) }
     }
 
     /// Gets a new plan from Claude and fills it in, unless the recipe was changed by hand while waiting.
-    private func makePlan(ifUnchangedFrom recipe: RecipeValues) async {
+    private func makePlan(ifUnchangedFrom recipe: RecipeValues, automatic: Bool = false) async {
         guard !isPlanning else { return }
         isPlanning = true
         planError = nil
         defer { isPlanning = false }
         do {
+            let basis = coffee.brewPlanSourceDescription
             let newPlan = try await BrewPlanGenerator.generate(for: coffee, replacing: plan)
-            coffee.setBrewPlan(newPlan)
+            guard !Task.isCancelled, coffee.modelContext != nil, coffee.brewPlanSourceDescription == basis else { return }
+            coffee.setBrewPlan(newPlan, verifiedBasis: basis)
+            try? context.save()
             withAnimation {
                 plan = newPlan
                 if currentRecipe == recipe { apply(RecipeValues(newPlan)) }
             }
+        } catch ClaudeError.missingKey {
+            if !automatic { showingKeyAlert = true }
         } catch {
             planError = error.localizedDescription
         }
@@ -653,8 +868,47 @@ struct TastingEditView: View {
         if tasting == nil {
             navigation?.cupLogged(LoggedCup(
                 itemName: coffee.displayName, cupNumber: cupNumber,
-                rating: target.rating, notes: target.flavorNotes
+                rating: target.rating, notes: target.flavorNotes, printNumber: coffee.printStyle.number
             ))
+        }
+    }
+}
+
+private struct RecipeComparison: View {
+    let changes: [RecipeValues.Change]
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            if changes.count > 1 {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(changes, id: \.setting) { change in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(change.setting).printCaption()
+                            Text(change.label).font(.subheadline.bold().monospacedDigit())
+                        }
+                        .fixedSize()
+                        .accessibilityElement(children: .combine)
+                        if change.setting != changes.last?.setting { Spacer(minLength: 0) }
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(changes, id: \.setting) { change in
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(change.label)
+                            Spacer()
+                            Text(change.setting).printCaption()
+                        }
+                        VStack(alignment: .leading) {
+                            Text(change.setting).printCaption()
+                            Text(change.label)
+                        }
+                    }
+                    .font(changes.count == 1 ? .title2.bold() : .body.bold())
+                    .accessibilityElement(children: .combine)
+                }
+            }
         }
     }
 }
@@ -663,9 +917,16 @@ struct TastingEditView: View {
 
 private struct RecipeReasoning {
     var title: String
+    var aim: String?
     var summary: String
     var technique: String
     var reasons: [CoffeeGuide.Reason]
+
+    var compactAim: String? {
+        BrewBrief.concise(aim, limit: 76)
+            ?? BrewBrief.concise(summary, limit: 76)
+            ?? reasons.lazy.compactMap { BrewBrief.concise($0.why, limit: 76) }.first
+    }
 }
 
 private struct RecipeReasoningSheet: View {
@@ -674,7 +935,7 @@ private struct RecipeReasoningSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            PrintList {
                 if !reasoning.summary.isEmpty {
                     Section {
                         Text(reasoning.summary)
@@ -683,7 +944,7 @@ private struct RecipeReasoningSheet: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Technique")
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.secondaryInk)
                                 Text(reasoning.technique)
                                     .font(.subheadline)
                             }
@@ -693,14 +954,14 @@ private struct RecipeReasoningSheet: View {
                 }
 
                 if !reasoning.reasons.isEmpty {
-                    Section("Why these settings") {
+                    Section(header: PrintHeading("Why these settings")) {
                         ForEach(reasoning.reasons, id: \.self) { reason in
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("\(Text(reason.setting).fontWeight(.semibold))  \(reason.choice)")
                                     .font(.subheadline)
                                 Text(reason.why)
                                     .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.secondaryInk)
                             }
                             .padding(.vertical, 2)
                         }
@@ -720,7 +981,7 @@ private struct RecipeReasoningSheet: View {
 }
 
 /// The brew settings on the form.
-private struct RecipeValues: Equatable {
+struct RecipeValues: Equatable {
     var doseGrams: Double = 15
     var waterGrams: Double = 230
     var waterTempC: Double = 93
@@ -729,6 +990,40 @@ private struct RecipeValues: Equatable {
     var inverted = false
 
     var ratio: Double { doseGrams > 0 ? waterGrams / doseGrams : 0 }
+
+    private var time: String { String(format: "%d:%02d", brewSeconds / 60, brewSeconds % 60) }
+    private var orientation: String { inverted ? "Inverted" : "Upright" }
+
+    var description: String {
+        var parts = ["\(doseGrams.formatted()) g coffee", "\(waterGrams.formatted()) g water",
+                     "\(waterTempC.formatted()) °C", time, orientation]
+        if !grindSetting.isEmpty { parts.append("Grind \(grindSetting)") }
+        return parts.joined(separator: " · ")
+    }
+
+    struct Change {
+        let setting: String
+        let before: String
+        let after: String
+
+        var label: String {
+            if before.isEmpty { return "Set to \(after)" }
+            if after.isEmpty { return "Clear \(before)" }
+            return "\(before) → \(after)"
+        }
+    }
+
+    func changes(from cup: Tasting) -> [Change] {
+        let last = RecipeValues(cup)
+        return [
+            Change(setting: "Temp", before: "\(last.waterTempC.formatted()) °C", after: "\(waterTempC.formatted()) °C"),
+            Change(setting: "Time", before: last.time, after: time),
+            Change(setting: "Coffee", before: "\(last.doseGrams.formatted()) g", after: "\(doseGrams.formatted()) g"),
+            Change(setting: "Water", before: "\(last.waterGrams.formatted()) g", after: "\(waterGrams.formatted()) g"),
+            Change(setting: "Grind", before: last.grindSetting, after: grindSetting),
+            Change(setting: "Orientation", before: last.orientation, after: orientation)
+        ].filter { $0.before != $0.after }
+    }
 }
 
 extension RecipeValues {

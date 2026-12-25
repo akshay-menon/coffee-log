@@ -4,7 +4,8 @@ import UIKit
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var keyInput = ""
-    @State private var savedKey = APIKeyStore.current
+    @State private var keySuffix: String?
+    @State private var checkingKey = true
     @State private var saveFailed = false
     @AppStorage(BrewingGear.grinderKey) private var grinder = BrewingGear.defaultGrinder
 
@@ -12,13 +13,15 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PrintList {
                 Section {
-                    if let savedKey {
-                        LabeledContent("API key", value: "•••• " + String(savedKey.suffix(4)))
+                    if checkingKey {
+                        ProgressView()
+                    } else if let keySuffix {
+                        LabeledContent("API key", value: "•••• " + keySuffix)
                         Button("Remove key", role: .destructive) {
                             APIKeyStore.remove()
-                            self.savedKey = nil
+                            self.keySuffix = nil
                         }
                     } else {
                         SecureField("Paste your key (sk-ant-…)", text: $keyInput)
@@ -26,7 +29,7 @@ struct SettingsView: View {
                             .autocorrectionDisabled()
                         Button("Save key") {
                             if APIKeyStore.save(trimmedInput) {
-                                savedKey = APIKeyStore.current
+                                keySuffix = String(trimmedInput.suffix(4))
                                 keyInput = ""
                                 saveFailed = false
                             } else {
@@ -41,7 +44,7 @@ struct SettingsView: View {
                         }
                     }
                 } header: {
-                    Text("Claude")
+                    PrintHeading("Claude")
                 } footer: {
                     Text("""
                         Used to write a summary and brewing guide for each coffee, about 1¢ per coffee. \
@@ -57,10 +60,15 @@ struct SettingsView: View {
                             .autocorrectionDisabled()
                     }
                 } header: {
-                    Text("Your gear")
+                    PrintHeading("Your gear")
                 } footer: {
                     Text("Guides give grind sizes as settings on this grinder. Regenerate a guide after changing it.")
                 }
+            }
+            .task {
+                guard checkingKey else { return }
+                keySuffix = await APIKeyStore.load().map { String($0.suffix(4)) }
+                checkingKey = false
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)

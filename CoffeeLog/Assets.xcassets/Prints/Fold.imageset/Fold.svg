@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+<path d="M0 0h30v30Z"/>
+<path d="M0 30h30v30Z"/>
+<path d="M0 60h30v30Z"/>
+<path d="M0 90h30v30Z"/>
+<path d="M30 0h30l-30 30Z"/>
+<path d="M30 30h30l-30 30Z"/>
+<path d="M30 60h30l-30 30Z"/>
+<path d="M30 90h30l-30 30Z"/>
+<path d="M60 0h30v30Z"/>
+<path d="M60 30h30v30Z"/>
+<path d="M60 60h30v30Z"/>
+<path d="M60 90h30v30Z"/>
+<path d="M90 0h30l-30 30Z"/>
+<path d="M90 30h30l-30 30Z"/>
+<path d="M90 60h30l-30 30Z"/>
+<path d="M90 90h30l-30 30Z"/>
+</svg>

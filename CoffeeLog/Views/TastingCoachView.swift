@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// A calm, card-based guided tasting: one focused prompt at a time, answered by tapping
+/// Guided tasting with one focused prompt at a time, answered by tapping
 /// an option, speaking, or typing. "Use these notes" hands the notes, summary, and transcript back.
 struct TastingCoachView: View {
     struct Result {
@@ -12,12 +12,14 @@ struct TastingCoachView: View {
 
     let onFinish: (Result) -> Void
 
+    @Environment(\.bagPrint) private var style
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var session: TastingCoachSession
     @State private var recorder = SpeechRecorder()
     @State private var input = ""
-    @State private var hasKey = APIKeyStore.current != nil
+    @State private var hasKey: Bool?
     @State private var showingSettings = false
     @State private var showingTranscript = false
     @State private var optionTapCount = 0
@@ -45,9 +47,11 @@ struct TastingCoachView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if hasKey && !isTasting {
+                if hasKey == nil {
+                    ProgressView()
+                } else if hasKey == true && !isTasting {
                     coolingStage
-                } else if hasKey {
+                } else if hasKey == true {
                     guidedStage
                 } else {
                     ContentUnavailableView {
@@ -56,10 +60,13 @@ struct TastingCoachView: View {
                         Text("Guided tasting uses your Anthropic API key. Add it in Settings to get started.")
                     } actions: {
                         Button("Open Settings") { showingSettings = true }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(PrintButton())
                     }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.paper.ignoresSafeArea())
+            .task { hasKey = await APIKeyStore.load() != nil }
             .navigationTitle("Guided tasting")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -80,7 +87,7 @@ struct TastingCoachView: View {
                 }
             }
             .sheet(isPresented: $showingSettings, onDismiss: {
-                hasKey = APIKeyStore.current != nil
+                Task { hasKey = await APIKeyStore.load() != nil }
             }) {
                 SettingsView()
             }
@@ -108,43 +115,29 @@ struct TastingCoachView: View {
 
     /// Before the first question. No timer: they start when the cup feels right.
     private var coolingStage: some View {
-        VStack(spacing: 24) {
-            Spacer()
-            Image(systemName: "cup.and.heat.waves.fill")
-                .font(.system(size: 64))
-                .foregroundStyle(Color.accentColor)
-                .accessibilityHidden(true)
-            VStack(spacing: 10) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                PrintTile(style: style, size: 112)
                 Text("Let your coffee cool for a few minutes")
-                    .font(.title2.weight(.semibold))
-                    .fontDesign(.serif)
-                Text("Flavors are easier to pick out when it's warm rather than hot. Smell it while you wait: aroma is where we'll begin.")
-                    .foregroundStyle(.secondary)
+                    .font(.largeTitle.bold()).tracking(-1)
+                Text("Flavors are easier to pick out when it's warm. Smell it while you wait. We’ll start with the aroma.")
+                PrintAction(title: "Start tasting") {
+                    withAnimation(.snappy) { isTasting = true }
+                    Task { await session.start() }
+                }
             }
-            .multilineTextAlignment(.center)
-            Spacer()
-            Button {
-                withAnimation(.snappy) { isTasting = true }
-                Task { await session.start() }
-            } label: {
-                Text("It's cool enough, let's taste")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-            }
-            .buttonStyle(.borderedProminent)
+            .padding(20)
         }
-        .padding(24)
     }
 
     private var guidedStage: some View {
         VStack(spacing: 0) {
-            if !session.notes.isEmpty && !session.isDone {
-                foundNotesBar
-                Divider()
-            }
-
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if !session.notes.isEmpty && !session.isDone {
+                        foundNotesBar
+                        Divider()
+                    }
                     if session.isDone {
                         doneView
                     } else {
@@ -166,13 +159,10 @@ struct TastingCoachView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Notes so far")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondaryInk)
             NoteChips(notes: session.notes)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .background(Color(.secondarySystemBackground).opacity(0.6))
     }
 
     @ViewBuilder
@@ -181,15 +171,15 @@ struct TastingCoachView: View {
             HStack(spacing: 8) {
                 Text("Step \(questionNumber)")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondaryInk)
                 ProgressView(value: min(Double(questionNumber) / 10.0, 1.0))
-                    .tint(Color.accentColor)
+                    .tint(style.color)
                     .frame(maxWidth: 70)
                 Spacer()
                 if !session.path.isEmpty && !session.isThinking {
                     Text(session.path.joined(separator: " › "))
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(style.tint(scheme))
                         .lineLimit(1)
                         .accessibilityLabel("On the flavor wheel: \(session.path.joined(separator: ", "))")
                 }
@@ -200,7 +190,7 @@ struct TastingCoachView: View {
         if let lastAnswer, session.isThinking {
             Text("You: “\(lastAnswer.text)”")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondaryInk)
                 .lineLimit(2)
         }
 
@@ -209,11 +199,11 @@ struct TastingCoachView: View {
                 ProgressView()
                 Text(questionNumber == 0 ? "Starting your tasting…" : "Preparing next prompt…")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondaryInk)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(20)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+            .background(style.color.opacity(0.15))
             .transition(.opacity)
         } else if let prompt = currentPrompt {
             Text(prompt.text)
@@ -221,7 +211,8 @@ struct TastingCoachView: View {
                 .lineSpacing(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+                .foregroundStyle(.black)
+                .background(style.color)
                 .id(prompt.id)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
         }
@@ -230,11 +221,11 @@ struct TastingCoachView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(error)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondaryInk)
                 Button("Try again", systemImage: "arrow.clockwise") {
                     Task { await session.retry() }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(PrintButton(kind: .outline))
                 .controlSize(.small)
             }
         }
@@ -255,12 +246,9 @@ struct TastingCoachView: View {
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.tertiary)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .frame(maxWidth: .infinity)
-                        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14))
+                        .padding(.vertical, 6)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PrintButton(kind: .outline))
                 }
                 HStack(spacing: 10) {
                     ForEach(["Not sure", "None of these"], id: \.self) { answer in
@@ -272,8 +260,7 @@ struct TastingCoachView: View {
                                 .font(.subheadline)
                                 .frame(maxWidth: .infinity, minHeight: 28)
                         }
-                        .buttonStyle(.bordered)
-                        .tint(.secondary)
+                        .buttonStyle(PrintButton(kind: .outline))
                     }
                 }
             }
@@ -289,7 +276,7 @@ struct TastingCoachView: View {
                 if let closing = currentPrompt {
                     Text(closing.text)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryInk)
                 }
             }
 
@@ -297,25 +284,25 @@ struct TastingCoachView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Notes you found")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryInk)
                     NoteChips(notes: session.notes)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+                .border(Color.primary.opacity(0.5))
             }
 
             if !session.summary.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Your description")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryInk)
                     Text(session.summary)
                         .font(.body)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+                .border(Color.primary.opacity(0.5))
             }
 
             Button {
@@ -326,13 +313,12 @@ struct TastingCoachView: View {
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 48)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(PrintButton())
         }
     }
 
     // MARK: - Input bar
 
-    /// One rounded bar with the mic (or send) button inside it, like a message field.
     private var inputBar: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .bottom, spacing: 8) {
@@ -352,30 +338,29 @@ struct TastingCoachView: View {
                     barButton(
                         recorder.isRecording ? "stop.fill" : "mic.fill",
                         label: recorder.isRecording ? "Stop and send" : "Answer by voice",
-                        color: recorder.isRecording ? .red : .accentColor,
+                        color: recorder.isRecording ? .red : style.color,
                         action: toggleRecording
                     )
                     .disabled(recorder.isPreparing || recorder.isFinishing)
                 } else {
-                    barButton("arrow.up", label: "Send", color: .accentColor) { send(input) }
+                    barButton("arrow.up", label: "Send", color: style.color) { send(input) }
                 }
             }
             .padding(.leading, 18)
             .padding(.trailing, 6)
             .padding(.vertical, 6)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24))
             .overlay {
-                RoundedRectangle(cornerRadius: 24)
-                    .strokeBorder(inputFocused ? Color.accentColor.opacity(0.7) : Color(.separator), lineWidth: 1)
+                Rectangle()
+                    .strokeBorder(inputFocused ? Color.accentColor : Color(.separator), lineWidth: 1)
             }
-            .contentShape(RoundedRectangle(cornerRadius: 24))
+            .contentShape(Rectangle())
             .onTapGesture { inputFocused = true }
             .disabled(session.isThinking || !session.hasStarted)
 
             if let error = recorder.errorMessage {
                 Text(error)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondaryInk)
                     .padding(.horizontal, 18)
             }
         }
@@ -389,10 +374,10 @@ struct TastingCoachView: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .background(color, in: Circle())
-                .contentShape(Circle().inset(by: -6))
+                .foregroundStyle(.black)
+                .frame(width: 44, height: 44)
+                .background(color)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -422,6 +407,8 @@ struct TastingCoachView: View {
 
 private struct TranscriptSheet: View {
     let lines: [CoachLine]
+    @Environment(\.bagPrint) private var style
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -430,12 +417,14 @@ private struct TranscriptSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(line.role == .coach ? "Guide" : "You")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(line.role == .coach ? Color.secondary : Color.accentColor)
+                        .foregroundStyle(line.role == .coach ? Color.secondary : style.tint(scheme))
                     Text(line.text)
                         .font(.subheadline)
                 }
                 .padding(.vertical, 2)
+                .listRowBackground(Color.paper)
             }
+            .paperList()
             .navigationTitle("Tasting transcript")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

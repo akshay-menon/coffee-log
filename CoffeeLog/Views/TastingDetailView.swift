@@ -5,6 +5,8 @@ import SwiftUI
 struct TastingDetailView: View {
     let tasting: Tasting
 
+    @Environment(\.dynamicTypeSize) private var type
+    @State private var repeatingCup = false
     @State private var isEditing = false
     @State private var showingTranscript = false
 
@@ -23,37 +25,32 @@ struct TastingDetailView: View {
     }
 
     var body: some View {
-        List {
-            headerSection
-
-            if !tasting.flavorNotes.isEmpty || !tasting.tastingDescription.isEmpty {
-                notesSection
-            }
-
-            if let coffee = tasting.coffee, !coffee.roasterNotes.isEmpty {
-                Section("Compared with roaster") {
-                    RoasterComparison(matches: tasting.roasterMatches, animateReveal: false)
-                        .padding(.vertical, 4)
-                }
-            }
-
-            if !tasting.comments.isEmpty {
-                Section("Comments") {
-                    Text(tasting.comments)
-                        .padding(.vertical, 2)
-                }
-            }
-
+        PrintList {
+            receipt
+                .listRowSeparator(.hidden)
             recipeSection
+                .listRowSeparator(.hidden)
+            if tasting.coffee != nil {
+                BrewButton(title: "Brew this again") { repeatingCup = true }
+                    .listRowSeparator(.hidden)
+            }
+            if let coffee = tasting.coffee {
+                if !coffee.roasterNotes.isEmpty {
+                    DisclosureGroup("Compare with roaster") {
+                        ReceiptMatches(tasting: tasting)
+                    }
+                }
+                PreviousCupComparison(coffee: coffee, tasting: tasting)
+            }
             if tasting.hasSensoryScores {
                 profileSection
             }
 
-            if !decodedTranscript.isEmpty {
+            if let data = tasting.coachTranscript, !data.isEmpty {
                 transcriptSection
             }
         }
-        .navigationTitle(tasting.date.formatted(.dateTime.weekday(.abbreviated).day().month()))
+        .navigationTitle("Cup details")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if tasting.coffee != nil {
@@ -65,94 +62,77 @@ struct TastingDetailView: View {
                 TastingEditView(coffee: coffee, tasting: tasting)
             }
         }
+        .fullScreenCover(isPresented: $repeatingCup) {
+            if let coffee = tasting.coffee {
+                TastingEditView(coffee: coffee, repeating: tasting)
+            }
+        }
+        .printTheme(tasting.coffee?.printStyle ?? BagPrint(number: 1))
     }
 
     // MARK: - Sections
 
-    private var headerSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 10) {
-                if let coffee = tasting.coffee {
-                    HStack(spacing: 12) {
-                        CoffeeThumbnail(data: coffee.photoData, size: 44)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(coffee.displayName)
-                                .font(.headline)
-                                .fontDesign(.serif)
-                            let subtitle = [coffee.roaster, coffee.origin]
-                                .filter { !$0.isEmpty }
-                                .joined(separator: " · ")
-                            if !subtitle.isEmpty {
-                                Text(subtitle)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
+    private var receipt: some View {
+        let style = tasting.coffee?.printStyle ?? BagPrint(number: 1)
+        let comment = tasting.comments.isEmpty ? tasting.tastingDescription : tasting.comments
+        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                              : AnyLayout(HStackLayout(spacing: 10))
+        return VStack(alignment: .leading, spacing: 14) {
+            layout {
+                Text(tasting.date, format: .dateTime.weekday(.abbreviated).day().month().year().hour().minute())
+                    .printCaption()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if tasting.rating == 0 { Text("Not rated").font(.caption) }
+                CupRating(rating: tasting.rating)
+            }
+            if let coffee = tasting.coffee {
+                layout {
+                    PrintTile(style: style, size: 66)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(coffee.displayName).font(.title2.bold()).tracking(-0.8)
+                        if !coffee.roasterAndOrigin.isEmpty {
+                            Text(coffee.roasterAndOrigin).font(.subheadline)
+                        }
+                        if tasting.wouldBuyAgain {
+                            Label("Would buy again", systemImage: "hand.thumbsup.fill")
+                                .font(.caption.weight(.semibold))
                         }
                     }
                 }
-
-                HStack(spacing: 12) {
-                    if tasting.rating > 0 {
-                        StarsDisplay(rating: tasting.rating)
-                    } else {
-                        Text("Not rated")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    if tasting.wouldBuyAgain {
-                        Label("Would buy again", systemImage: "hand.thumbsup.fill")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.accentColor)
-                    }
-
-                    Spacer()
-
-                    Text(tasting.date, format: .dateTime.day().month().year())
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
             }
-            .padding(.vertical, 4)
-        }
-    }
-
-    private var notesSection: some View {
-        Section("What you tasted") {
+            if !comment.isEmpty {
+                Text("“\(comment)”").font(.title3.weight(.medium)).tracking(-0.4)
+            }
+            if !tasting.tastingDescription.isEmpty && tasting.tastingDescription != comment {
+                Text(tasting.tastingDescription).font(.subheadline)
+            }
             if !tasting.flavorNotes.isEmpty {
-                NoteChips(notes: tasting.flavorNotes) { tasting.matchLevel(forYourNote: $0) }
-                    .padding(.vertical, 4)
-            }
-            if !tasting.tastingDescription.isEmpty {
-                Text("“\(tasting.tastingDescription)”")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 2)
+                ReceiptRule().stroke(style: StrokeStyle(lineWidth: 1, dash: [5, 4])).frame(height: 1)
+                Text(tasting.flavorNotes.joined(separator: " · ")).font(.body.weight(.medium))
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(.black)
+        .padding(16)
+        .background(style.color)
     }
 
     private var recipeSection: some View {
-        Section("AeroPress recipe") {
-            FlowLayout(spacing: 8) {
-                metricPill("\(tasting.doseGrams.formatted()) g", label: "Dose")
-                metricPill("\(tasting.waterGrams.formatted()) g", label: "Water")
-                metricPill(ratio, label: "Ratio")
-                metricPill("\(tasting.waterTempC.formatted()) °C", label: "Temp")
-                metricPill(brewTimeLabel, label: "Time")
-                if !tasting.grindSetting.isEmpty {
-                    metricPill(tasting.grindSetting, label: "Grind")
-                }
-                if tasting.inverted {
-                    metricPill("Inverted", label: "Method")
-                }
+        VStack(alignment: .leading, spacing: 10) {
+            Text(tasting.inverted ? "AeroPress · Inverted" : "AeroPress · Upright").printCaption()
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: type >= .xxLarge ? 1 : 2), spacing: 12) {
+                metric("\(tasting.doseGrams.formatted()) g", label: "Coffee")
+                metric("\(tasting.waterGrams.formatted()) g", label: "Water")
+                metric("\(tasting.waterTempC.formatted()) °C", label: "Temp")
+                metric(brewTimeLabel, label: "Time")
+                metric(ratio, label: "Ratio")
+                metric(tasting.grindSetting.isEmpty ? "–" : tasting.grindSetting, label: "Grind")
             }
-            .padding(.vertical, 4)
         }
     }
 
     private var profileSection: some View {
-        Section("Profile") {
+        Section(header: PrintHeading("Profile")) {
             if tasting.acidity > 0 { ProfileMeterRow(label: "Acidity", value: tasting.acidity) }
             if tasting.sweetness > 0 { ProfileMeterRow(label: "Sweetness", value: tasting.sweetness) }
             if tasting.mouthfeel > 0 { ProfileMeterRow(label: "Body", value: tasting.mouthfeel) }
@@ -164,11 +144,11 @@ struct TastingDetailView: View {
         Section {
             DisclosureGroup("Guided tasting transcript", isExpanded: $showingTranscript) {
                 VStack(alignment: .leading, spacing: 10) {
-                    ForEach(decodedTranscript) { line in
+                    ForEach(showingTranscript ? decodedTranscript : []) { line in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(line.role == .coach ? "Guide" : "You")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondaryInk)
                             Text(line.text)
                                 .font(.subheadline)
                         }
@@ -179,21 +159,89 @@ struct TastingDetailView: View {
         }
     }
 
-    private func metricPill(_ value: String, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.subheadline.weight(.semibold).monospacedDigit())
+    private func metric(_ value: String, label: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(label).printCaption()
+            Spacer(minLength: 0)
+            Text(value).font(.body.weight(.semibold).monospacedDigit())
+                .multilineTextAlignment(.trailing)
         }
-        .padding(.horizontal, 10)
+        .padding(.bottom, 6)
+        .overlay(alignment: .bottom) { Rectangle().frame(height: 1) }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ReceiptRule: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { p in
+            p.move(to: CGPoint(x: rect.minX, y: rect.midY))
+            p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        }
+    }
+}
+
+private struct ReceiptMatches: View {
+    let tasting: Tasting
+
+    var body: some View {
+        let matches = tasting.roasterMatches
+        VStack(alignment: .leading, spacing: 12) {
+            if !tasting.flavorNotes.isEmpty {
+                PrintHeading("What you tasted")
+                NoteChips(notes: tasting.flavorNotes) { note in
+                    matches.first { $0.yourNote == note }?.level ?? .none
+                }
+            }
+            PrintHeading("Roaster’s notes")
+            RoasterComparison(matches: matches, animateReveal: false)
+        }
         .padding(.vertical, 6)
-        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+private struct PreviousCupComparison: View {
+    let coffee: Coffee
+    let tasting: Tasting
+    @State private var expanded = false
+
+    var body: some View {
+        if (coffee.tastings?.count ?? 0) > 1 {
+            DisclosureGroup("Compare with previous cup", isExpanded: $expanded) {
+                if expanded {
+                    let cups = coffee.sortedTastings
+                    if let i = cups.firstIndex(of: tasting), i + 1 < cups.count {
+                        let previous = cups[i + 1]
+                        let changes = RecipeValues(tasting).changes(from: previous)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("From \(previous.date.formatted(date: .abbreviated, time: .shortened)) to this cup")
+                                .font(.subheadline.weight(.semibold))
+                            LabeledContent("Rating", value: "\(score(previous)) → \(score(tasting))")
+                            if changes.isEmpty { Text("Same recipe").foregroundStyle(Color.secondaryInk) }
+                            ForEach(changes, id: \.setting) { change in
+                                LabeledContent(change.setting, value: change.label)
+                            }
+                            if !previous.flavorNotes.isEmpty {
+                                Text("Previous notes").printCaption()
+                                Text(previous.flavorNotes.joined(separator: " · "))
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    } else {
+                        Text("This was your first cup of this coffee.")
+                    }
+                }
+            }
+        }
+    }
+
+    private func score(_ cup: Tasting) -> String {
+        cup.rating == 0 ? "Unrated" : "★ \(cup.rating)"
     }
 }
 
 private struct ProfileMeterRow: View {
+    @Environment(\.bagPrint) private var style
     let label: String
     let value: Int
 
@@ -201,8 +249,8 @@ private struct ProfileMeterRow: View {
         LabeledContent(label) {
             HStack(spacing: 5) {
                 ForEach(1...5, id: \.self) { step in
-                    Capsule()
-                        .fill(step <= value ? Color.accentColor : Color(.tertiarySystemFill))
+                    Rectangle()
+                        .fill(step <= value ? style.color : Color(.tertiarySystemFill))
                         .frame(width: 18, height: 6)
                 }
             }

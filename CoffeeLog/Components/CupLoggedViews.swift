@@ -9,7 +9,7 @@ struct FirstCupCelebration: View {
     @State private var hasAppeared = false
 
     private var confettiColors: [Color] {
-        cup.notes.map { FlavorWheel.color(for: $0) } + [.accentColor, .orange]
+        cup.notes.map { FlavorWheel.color(for: $0) } + [BagPrint(number: cup.printNumber).color, .primary]
     }
 
     var body: some View {
@@ -18,12 +18,7 @@ struct FirstCupCelebration: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 14) {
-                Image(systemName: "cup.and.saucer.fill")
-                    .font(.system(size: 44))
-                    .foregroundStyle(Color.accentColor)
-                    .symbolEffect(.bounce, value: hasAppeared)
-                    .frame(width: 96, height: 96)
-                    .background(Color.accentColor.opacity(0.15), in: Circle())
+                PrintTile(style: BagPrint(number: cup.printNumber), size: 96)
                     .background {
                         if !reduceMotion { ConfettiBurst(colors: confettiColors) }
                     }
@@ -31,10 +26,10 @@ struct FirstCupCelebration: View {
                 VStack(spacing: 4) {
                     Text("First cup logged")
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryInk)
                     Text(cup.itemName)
                         .font(.title2.weight(.semibold))
-                        .fontDesign(.serif)
+                        .tracking(-0.6)
                         .multilineTextAlignment(.center)
                 }
 
@@ -44,19 +39,21 @@ struct FirstCupCelebration: View {
                 if !cup.notes.isEmpty {
                     Text(cup.notes.prefix(4).joined(separator: " · "))
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryInk)
                         .multilineTextAlignment(.center)
                 }
             }
             .padding(28)
             .frame(maxWidth: 300)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 28))
+            .background(Color.paper)
+            .border(Color.primary)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits([.isButton, .isModal])
             .accessibilityHint("Dismisses")
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onDismiss)
+
         .onAppear { hasAppeared = true }
         .sensoryFeedback(.success, trigger: hasAppeared)
     }
@@ -120,23 +117,26 @@ struct CupLoggedSnackbar: View {
         HStack(spacing: 12) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.title3)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(.primary)
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(cup.itemName) logged")
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 Text("Cup \(cup.cupNumber)")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondaryInk)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
-        .glassEffect(.regular, in: Capsule())
+        .background(Color.paper)
+        .border(Color.primary)
+        .overlay(alignment: .leading) { BagPrint(number: cup.printNumber).color.frame(width: 6) }
         .padding(.horizontal, 16)
         .padding(.bottom, 10)
         .accessibilityElement(children: .combine)
+
         .onAppear { hasAppeared = true }
         .sensoryFeedback(.success, trigger: hasAppeared)
     }

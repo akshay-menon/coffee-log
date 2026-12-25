@@ -6,6 +6,8 @@ import SwiftUI
 struct PalateTrendChart: View {
     let trend: [TasteInsights.PalateDay]
 
+    let accent: Color
+
     @State private var selectedDate: Date?
 
     private var linePoints: [(date: Date, rate: Double)] {
@@ -41,11 +43,11 @@ struct PalateTrendChart: View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Notes spotted over time")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.secondaryInk)
             if linePoints.count < 2 {
                 Text("Your trend shows up here after a few more days of cups with notes.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondaryInk)
             } else if let day = selectedDay {
                 Text("\(day.date.formatted(.dateTime.day().month())): \(day.hits) of \(day.total) notes")
                     .font(.subheadline.weight(.semibold).monospacedDigit())
@@ -68,7 +70,7 @@ struct PalateTrendChart: View {
             ForEach(linePoints, id: \.date) { point in
                 LineMark(x: .value("Day", point.date), y: .value("Recent cups", point.rate))
                     .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(accent)
                     .accessibilityLabel(point.date.formatted(date: .abbreviated, time: .omitted))
                     .accessibilityValue("\(percent(point.rate)) over recent cups")
             }
@@ -106,7 +108,7 @@ struct PalateTrendChart: View {
     private var legend: some View {
         HStack(spacing: 16) {
             HStack(spacing: 6) {
-                Capsule().fill(Color.accentColor).frame(width: 16, height: 3)
+                Rectangle().fill(accent).frame(width: 16, height: 3)
                 Text("Last \(TasteInsights.trendWindow) cups")
             }
             HStack(spacing: 6) {
@@ -115,7 +117,7 @@ struct PalateTrendChart: View {
             }
         }
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.secondaryInk)
         .accessibilityHidden(true)
     }
 
@@ -132,7 +134,7 @@ struct PalateTrendChart: View {
         return TasteInsights.PalateDay(date: date, hits: hits[index], total: 4, recentRate: recent[index])
     }
     List {
-        PalateTrendChart(trend: trend)
-        PalateTrendChart(trend: [])
+        PalateTrendChart(trend: trend, accent: BagPrint(number: 1).color)
+        PalateTrendChart(trend: [], accent: BagPrint(number: 1).color)
     }
 }
