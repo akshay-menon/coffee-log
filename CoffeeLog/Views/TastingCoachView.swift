@@ -157,7 +157,6 @@ struct TastingCoachView: View {
             .scrollDismissesKeyboard(.interactively)
 
             if !session.isDone {
-                Divider()
                 inputBar
             }
         }
@@ -333,52 +332,70 @@ struct TastingCoachView: View {
 
     // MARK: - Input bar
 
+    /// One rounded bar with the mic (or send) button inside it, like a message field.
     private var inputBar: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
+            HStack(alignment: .bottom, spacing: 8) {
                 TextField(
                     recorder.isRecording ? "Listening…" : "Or describe in your own words",
                     text: $input,
                     axis: .vertical
                 )
                 .lineLimit(1...4)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
                 .focused($inputFocused)
                 .disabled(recorder.isRecording)
                 .onSubmit { send(input) }
+                .padding(.vertical, 5)
 
                 if input.trimmingCharacters(in: .whitespaces).isEmpty || recorder.isRecording {
-                    Button(action: toggleRecording) {
-                        Image(systemName: recorder.isRecording ? "stop.fill" : "mic.fill")
-                            .font(.title3)
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(recorder.isRecording ? Color.red : Color.accentColor)
-                    .clipShape(Circle())
+                    barButton(
+                        recorder.isRecording ? "stop.fill" : "mic.fill",
+                        label: recorder.isRecording ? "Stop and send" : "Answer by voice",
+                        color: recorder.isRecording ? .red : .accentColor,
+                        action: toggleRecording
+                    )
                     .disabled(recorder.isPreparing || recorder.isFinishing)
-                    .accessibilityLabel(recorder.isRecording ? "Stop and send" : "Answer by voice")
                 } else {
-                    Button { send(input) } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.title3.weight(.semibold))
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .clipShape(Circle())
-                    .accessibilityLabel("Send")
+                    barButton("arrow.up", label: "Send", color: .accentColor) { send(input) }
                 }
             }
+            .padding(.leading, 18)
+            .padding(.trailing, 6)
+            .padding(.vertical, 6)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24))
+            .overlay {
+                RoundedRectangle(cornerRadius: 24)
+                    .strokeBorder(inputFocused ? Color.accentColor.opacity(0.7) : Color(.separator), lineWidth: 1)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 24))
+            .onTapGesture { inputFocused = true }
             .disabled(session.isThinking || !session.hasStarted)
 
             if let error = recorder.errorMessage {
                 Text(error)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, 18)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+    }
+
+    private func barButton(
+        _ symbol: String, label: String, color: Color, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(color, in: Circle())
+                .contentShape(Circle().inset(by: -6))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     private func toggleRecording() {

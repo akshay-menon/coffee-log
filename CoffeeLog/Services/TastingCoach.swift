@@ -86,7 +86,7 @@ final class TastingCoachSession {
 
     func start() async {
         guard history.isEmpty else { return }
-        history.append(["role": "user", "content": "I've let my cup cool for a few minutes and it's warm now. Let's start."])
+        history.append(["role": "user", "content": "My cup has cooled for a few minutes and it's warm now."])
         await requestTurn()
     }
 
@@ -167,7 +167,8 @@ final class TastingCoachSession {
 
             The journey follows the tasting wheel below, from its center outward. Each thread narrows one ring \
             at a time: a center category, then a segment inside it, then a specific note.
-            1. Smell: have them smell the cup, and ask which center categories the aroma is closest to.
+            1. Smell: begin your first message with exactly "Let's begin with your nose." and nothing before it. \
+            Have them smell the cup, and ask which center categories the aroma is closest to.
             2. First sip: slurp with a little air and let it cover the tongue. Which center category stands out?
             3. Narrow it: ask about the segments of the category they chose, then the specific notes of the \
             segment they chose. Say briefly how two similar notes differ (e.g. lemon is sharper, orange is sweeter).
@@ -189,7 +190,8 @@ final class TastingCoachSession {
 
             How to coach:
             - Accept vague or "wrong-sounding" answers; there are no wrong answers. Reflect their words back \
-            and help them name what they're noticing. Keep it short and conversational.
+            and help them name what they're noticing. Keep it short and conversational, and don't open messages \
+            with filler like "Great" or "Perfect".
             - Set `path` to where you are on the wheel, center first, e.g. ["Fruity", "Berry"]. Leave it empty \
             when the question isn't about a part of the wheel.
             - Add a note to `notes` only once they've confirmed it or clearly described it; keep one flavor per \

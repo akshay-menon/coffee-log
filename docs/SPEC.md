@@ -37,7 +37,7 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
   into flavor notes (Apple Intelligence, or keyword matching against the flavor wheel as fallback).
   The flavor-wheel picker is the secondary way to add or adjust notes. The raw description is kept.
   Recipe pre-fills from the last cup of the same coffee.
-  "Adjust recipe" slides up a panel of controls, with the recipe in view above it.
+  "Adjust recipe", or a tap on any recipe tile, slides up a panel of controls, with the recipe in view above it.
   A lock beside the ratio (on by default for new cups) links coffee and water: changing one recalculates the other;
   changing the ratio keeps the coffee and recalculates the water.
 - Saving a new cup returns to the Coffees tab and confirms it: a small celebration for the first cup of a coffee,
