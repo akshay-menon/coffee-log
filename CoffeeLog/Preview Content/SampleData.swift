@@ -86,6 +86,19 @@ enum SampleData {
         ]
     )
 
+    /// A hand-written example of a next-cup plan, for the same reason.
+    static let samplePlan = BrewPlan(
+        doseGrams: 15, waterGrams: 225, waterTempC: 93, grindSetting: "2", brewTimeSeconds: 135, inverted: false,
+        summary: "Same coffee and temperature as last time, with a slightly tighter 1:15 ratio and 15 seconds more to bring out the jammy sweetness you liked.",
+        technique: "",
+        reasons: [
+            .init(setting: "Ratio", choice: "1:15, a little stronger",
+                  why: "Less water concentrates the blueberry and honey you noticed."),
+            .init(setting: "Brew time", choice: "2:15, 15 s longer",
+                  why: "A bit more steeping draws out sweetness from a dense light roast."),
+        ]
+    )
+
     private static func makeCoffee(_ name: String, _ roaster: String, _ origin: String, _ process: ProcessMethod, _ notes: [String]) -> Coffee {
         let coffee = Coffee(name: name, roaster: roaster, origin: origin)
         coffee.process = process
@@ -136,6 +149,7 @@ enum SampleData {
         cup1.bitterness = 2
         cup1.comments = "Really jammy once it cooled down."
         cup1.wouldBuyAgain = true
+        ethiopia.setBrewPlan(samplePlan)
 
         let cup2 = Tasting(date: .now.addingTimeInterval(-86_400 * 10))
         context.insert(cup2)

@@ -33,8 +33,11 @@ Personal iOS app for logging coffees and learning tasting notes. Product spec: `
   Mac's iOS Simulator ("RPC timeout"), so test voice on a real device; the typed path tests parsing.
 - `TastingNoteParser` turns a description into notes: Foundation Models first, keyword/synonym
   matching with negation handling ("not smoky") as fallback.
-- `CoffeeLog/Services/NoteMatcher` — exact / close (same flavor family) matching of roaster notes;
+- `CoffeeLog/Services/NoteMatcher` — graded matching of roaster notes (exact / close / approximate, with a score);
+  near neighbors come from `FlavorCategory.groups`. Results feed the next-cup plan through `Tasting.recipeDescription`;
   `TasteInsights` — aggregates for the Insights tab (top coffees, families, favorite notes, origins).
+- `CoffeeLog/Services/AppNavigation` — selected tab, the Coffees tab's stack, and the confirmation after logging a cup
+  (`FirstCupCelebration` / `CupLoggedSnackbar`). In the environment from `ContentView`.
 - `CoffeeLog/Preview Content` — in-memory sample data for `#Preview`s. In Debug builds, launching with
   `-seedSampleData` (e.g. `xcrun simctl launch <udid> com.akshaymenon.CoffeeLog -seedSampleData`)
   adds the samples to the real store, useful for checking Insights in the Simulator.
@@ -67,14 +70,16 @@ for it yet, but when adding features:
 - The Anthropic API key is entered in Settings and stored in the Keychain (`APIKeyStore`). Never put a
   key in source, previews or sample data.
 - Tasting coach (`TastingCoachSession` / `TastingCoachView`): multi-turn Claude chat while logging a cup, one
-  question per turn as structured JSON (message, tap options, notes so far, done, summary), effort `low` for speed.
+  question per turn as structured JSON (message, up to 5 tap options, wheel path, notes so far, done, summary), effort `low`
+  for speed. Questions follow `CoffeeTastersWheel` (the SCA wheel); notes are saved under `FlavorWheel` names, the app's own list.
   It coaches blind: never send it the roaster's notes (`detailsDescription(includingRoasterNotes: false)`).
-  The vocabulary is passed in (`CoachContext`), so it isn't tied to `FlavorWheel`. Transcript saved on the cup.
+  The wheel and vocabulary are passed in (`CoachContext`), so it isn't tied to `FlavorWheel`. Transcript saved on the cup.
 - Coffee guides (`CoffeeGuide`, written by `CoffeeGuideGenerator`) are generated once per coffee when it's
   first opened with a key set, stored as JSON on the coffee, and regenerated only on request.
 - Next-cup plan (`BrewPlan`, written by `BrewPlanGenerator`): when logging a cup of a coffee that already has cups,
   Claude plans the recipe from the bag and earlier cups (effort `low`) and the form's measurements are filled from it.
-  Saved on the coffee with the cup history it was made from (`brewPlanBasis`), so it's redone only after cups change.
+  Saved on the coffee with the cup history it was made from (`brewPlanBasis`), so it's redone only after cups change
+  or on request ("Regenerate from past cups", which also tells Claude the plan being replaced).
   With no cups yet the form uses the guide's recipe and reasoning.
 - Prefer system components (Form, List, LabeledContent, ContentUnavailableView).
 - Add a `#Preview` using `SampleData.container` for each new screen.

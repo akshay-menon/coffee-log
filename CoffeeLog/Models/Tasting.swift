@@ -35,7 +35,7 @@ final class Tasting {
         self.date = date
     }
 
-    /// The cup's recipe and verdict on one line, as Claude is told it.
+    /// The cup's recipe and everything said about it on one line, as Claude is told it.
     var recipeDescription: String {
         var parts: [String] = [date.formatted(date: .abbreviated, time: .omitted)]
         parts.append(rating > 0 ? "rated \(rating)/5" : "not rated")
@@ -43,8 +43,31 @@ final class Tasting {
         parts.append("\(brewSeconds)s\(inverted ? ", inverted" : "")")
         if !grindSetting.isEmpty { parts.append("grind \(grindSetting)") }
         if !flavorNotes.isEmpty { parts.append("tasted: \(flavorNotes.joined(separator: ", "))") }
+        if !tastingDescription.isEmpty { parts.append("described as: \(tastingDescription)") }
+        let scores = [("acidity", acidity), ("sweetness", sweetness), ("body", mouthfeel), ("bitterness", bitterness)]
+            .filter { $0.1 > 0 }
+            .map { "\($0.0) \($0.1)/5" }
+        if let comparison = roasterComparisonDescription { parts.append(comparison) }
+        if !scores.isEmpty { parts.append("scores: \(scores.joined(separator: ", "))") }
+        if wouldBuyAgain { parts.append("would buy again") }
         if !comments.isEmpty { parts.append("comments: \(comments)") }
         return "- " + parts.joined(separator: "; ")
+    }
+
+    /// How near the cup came to the roaster's notes, as Claude is told it, or nil if there's nothing to compare.
+    private var roasterComparisonDescription: String? {
+        let matches = roasterMatches
+        guard !matches.isEmpty, !flavorNotes.isEmpty || !tastingDescription.isEmpty else { return nil }
+        let details = matches.map { match in
+            switch match.level {
+            case .exact: "\(match.producerNote) found"
+            case .close: "\(match.producerNote) nearly (tasted \(match.because ?? ""))"
+            case .approximate: "\(match.producerNote) only the same family (tasted \(match.because ?? ""))"
+            case .none: "\(match.producerNote) not found"
+            }
+        }
+        let score = NoteMatcher.score(matches).formatted(.percent.precision(.fractionLength(0)))
+        return "match with the roaster's notes \(score): \(details.joined(separator: ", "))"
     }
 
     /// How each of the roaster's notes lines up with this cup's notes and description.
@@ -56,12 +79,9 @@ final class Tasting {
         )
     }
 
-    /// Whether one of your notes matched a roaster's note exactly, closely, or not at all.
+    /// How near one of your notes came to a roaster's note.
     func matchLevel(forYourNote note: String) -> NoteMatchLevel {
-        let matches = roasterMatches.filter { $0.yourNote == note }
-        if matches.contains(where: { $0.level == .exact }) { return .exact }
-        if matches.contains(where: { $0.level == .close }) { return .close }
-        return .none
+        roasterMatches.filter { $0.yourNote == note }.map(\.level).max() ?? .none
     }
 
     var hasRoasterMatches: Bool { roasterMatches.contains { $0.level != .none } }

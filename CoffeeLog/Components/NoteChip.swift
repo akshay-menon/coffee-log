@@ -4,7 +4,7 @@ import UIKit
 struct NoteChip: View {
     let note: String
     var isSelected = false
-    /// Exact matches get a solid outline and ✓, close matches a dashed outline and ≈.
+    /// Exact matches get a solid outline and ✓, close ones a thinner outline and ≈, approximate ones a dashed outline and ~.
     var match: NoteMatchLevel = .none
 
     var body: some View {
@@ -16,6 +16,8 @@ struct NoteChip: View {
                 Image(systemName: "checkmark").font(.caption2.bold())
             case .close:
                 Text("≈").font(.caption.bold())
+            case .approximate:
+                Text("~").font(.caption.bold())
             case .none:
                 EmptyView()
             }
@@ -31,7 +33,9 @@ struct NoteChip: View {
             case .exact:
                 Capsule().strokeBorder(color, lineWidth: 1.5)
             case .close:
-                Capsule().strokeBorder(color, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                Capsule().strokeBorder(color, lineWidth: 1)
+            case .approximate:
+                Capsule().strokeBorder(color, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
             case .none:
                 EmptyView()
             }
@@ -53,7 +57,8 @@ struct NoteChips: View {
     }
 }
 
-/// The roaster's notes, each marked as matched, close, or missed, with an optional staggered reveal.
+/// The roaster's notes, each marked with how near you came, and an overall match score, with an
+/// optional staggered reveal.
 struct RoasterComparison: View {
     let matches: [NoteMatch]
     var animateReveal = true
@@ -61,21 +66,30 @@ struct RoasterComparison: View {
     @State private var revealedCount = 0
     @State private var celebrateTrigger = false
 
-    private var exactCount: Int { matches.filter { $0.level == .exact }.count }
-    private var closeCount: Int { matches.filter { $0.level == .close }.count }
-    private var hitCount: Int { exactCount + closeCount }
+    private var hitCount: Int { matches.filter { $0.level > .none }.count }
+
+    private var scoreLabel: String {
+        NoteMatcher.score(matches).formatted(.percent.precision(.fractionLength(0)))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                if hitCount > 0 {
-                    Image(systemName: exactCount == matches.count ? "checkmark.seal.fill" : "checkmark.circle.fill")
-                        .foregroundStyle(Color.accentColor)
-                        .font(.subheadline)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    if hitCount > 0 {
+                        Image(systemName: NoteMatcher.score(matches) == 1 ? "checkmark.seal.fill" : "checkmark.circle.fill")
+                            .foregroundStyle(Color.accentColor)
+                            .font(.subheadline)
+                    }
+                    Text(headline)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(hitCount > 0 ? Color.primary : Color(.secondaryLabel))
                 }
-                Text(headline)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(hitCount > 0 ? Color.primary : Color(.secondaryLabel))
+                if hitCount > 0 {
+                    Text(breakdown)
+                        .font(.caption)
+                        .foregroundStyle(Color(.secondaryLabel))
+                }
             }
 
             FlowLayout(spacing: 6) {
@@ -88,11 +102,13 @@ struct RoasterComparison: View {
                 }
             }
 
-            let close = matches.filter { $0.level == .close }
-            if !close.isEmpty {
+            let partial = matches.filter { $0.level == .close || $0.level == .approximate }
+            if !partial.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
-                    ForEach(close) { match in
-                        Text("\(match.producerNote) ≈ you noticed “\(match.because ?? "")”")
+                    ForEach(partial) { match in
+                        Text(match.level == .close
+                            ? "\(match.producerNote) ≈ very close to your “\(match.because ?? "")”"
+                            : "\(match.producerNote) ~ same family as your “\(match.because ?? "")”")
                     }
                 }
                 .font(.caption)
@@ -118,21 +134,22 @@ struct RoasterComparison: View {
 
     private var headline: String {
         if matches.isEmpty { return "No roaster notes" }
-        var parts: [String] = []
-        if exactCount > 0 { parts.append("\(exactCount) exact") }
-        if closeCount > 0 { parts.append("\(closeCount) close") }
-        let detail = parts.joined(separator: ", ")
+        let score = NoteMatcher.score(matches)
+        if hitCount == 0 { return "Roaster's notes · 0 of \(matches.count) matched" }
+        if score == 1 { return "Spot on · \(scoreLabel) match" }
+        if score >= 0.6 { return "Nice catch · \(scoreLabel) match" }
+        return "In the ballpark · \(scoreLabel) match"
+    }
 
-        if exactCount == matches.count {
-            return "Spot on · \(detail) of \(matches.count)"
-        }
-        if exactCount > 0 {
-            return "Nice catch · \(detail) of \(matches.count)"
-        }
-        if closeCount > 0 {
-            return "In the ballpark · \(detail) of \(matches.count)"
-        }
-        return "Roaster's notes · 0 of \(matches.count) matched"
+    /// "1 exact · 1 approximate · 1 missed".
+    private var breakdown: String {
+        let labels: [(NoteMatchLevel, String)] = [
+            (.exact, "exact"), (.close, "close"), (.approximate, "approximate"), (.none, "missed"),
+        ]
+        return labels.compactMap { level, label in
+            let count = matches.filter { $0.level == level }.count
+            return count > 0 ? "\(count) \(label)" : nil
+        }.joined(separator: " · ")
     }
 }
 
@@ -142,6 +159,7 @@ struct RoasterComparison: View {
         NoteChip(note: "Jasmine", isSelected: true)
         NoteChip(note: "Milk chocolate", match: .exact)
         NoteChip(note: "Strawberry", match: .close)
+        NoteChip(note: "Black tea", match: .approximate)
         RoasterComparison(matches: NoteMatcher.match(
             producerNotes: ["Strawberry", "Pecan", "Toffee"],
             yourNotes: ["Toffee"],

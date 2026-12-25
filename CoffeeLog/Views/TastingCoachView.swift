@@ -21,6 +21,8 @@ struct TastingCoachView: View {
     @State private var showingSettings = false
     @State private var showingTranscript = false
     @State private var optionTapCount = 0
+    /// False while the cup is cooling, before the first question.
+    @State private var isTasting = false
     @FocusState private var inputFocused: Bool
 
     init(context: CoachContext, onFinish: @escaping (Result) -> Void) {
@@ -43,7 +45,9 @@ struct TastingCoachView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if hasKey {
+                if hasKey && !isTasting {
+                    coolingStage
+                } else if hasKey {
                     guidedStage
                 } else {
                     ContentUnavailableView {
@@ -77,7 +81,6 @@ struct TastingCoachView: View {
             }
             .sheet(isPresented: $showingSettings, onDismiss: {
                 hasKey = APIKeyStore.current != nil
-                if hasKey { Task { await session.start() } }
             }) {
                 SettingsView()
             }
@@ -85,7 +88,6 @@ struct TastingCoachView: View {
                 TranscriptSheet(lines: session.lines)
             }
         }
-        .task { if hasKey { await session.start() } }
         .onChange(of: recorder.transcript) { _, text in
             if recorder.isRecording { input = text }
         }
@@ -104,6 +106,36 @@ struct TastingCoachView: View {
 
     // MARK: - Stage
 
+    /// Before the first question. No timer: they start when the cup feels right.
+    private var coolingStage: some View {
+        VStack(spacing: 24) {
+            Spacer()
+            Image(systemName: "cup.and.heat.waves.fill")
+                .font(.system(size: 64))
+                .foregroundStyle(Color.accentColor)
+                .accessibilityHidden(true)
+            VStack(spacing: 10) {
+                Text("Let your coffee cool for a few minutes")
+                    .font(.title2.weight(.semibold))
+                    .fontDesign(.serif)
+                Text("Flavors are easier to pick out when it's warm rather than hot. Smell it while you wait: aroma is where we'll begin.")
+                    .foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.center)
+            Spacer()
+            Button {
+                withAnimation(.snappy) { isTasting = true }
+                Task { await session.start() }
+            } label: {
+                Text("It's cool enough, let's taste")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(24)
+    }
+
     private var guidedStage: some View {
         VStack(spacing: 0) {
             if !session.notes.isEmpty && !session.isDone {
@@ -112,14 +144,15 @@ struct TastingCoachView: View {
             }
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 14) {
                     if session.isDone {
                         doneView
                     } else {
                         activePromptView
                     }
                 }
-                .padding(20)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
             }
             .scrollDismissesKeyboard(.interactively)
 
@@ -150,14 +183,22 @@ struct TastingCoachView: View {
                 Text("Step \(questionNumber)")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                ProgressView(value: min(Double(questionNumber) / 8.0, 1.0))
+                ProgressView(value: min(Double(questionNumber) / 10.0, 1.0))
                     .tint(Color.accentColor)
-                    .frame(maxWidth: 100)
+                    .frame(maxWidth: 70)
                 Spacer()
+                if !session.path.isEmpty && !session.isThinking {
+                    Text(session.path.joined(separator: " › "))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .lineLimit(1)
+                        .accessibilityLabel("On the flavor wheel: \(session.path.joined(separator: ", "))")
+                }
             }
         }
 
-        if let lastAnswer, session.isThinking || currentPrompt != nil {
+        // Only while waiting: once the next question is up, the options need the room (History has the rest).
+        if let lastAnswer, session.isThinking {
             Text("You: “\(lastAnswer.text)”")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -178,9 +219,9 @@ struct TastingCoachView: View {
         } else if let prompt = currentPrompt {
             Text(prompt.text)
                 .font(.title3.weight(.medium))
-                .lineSpacing(4)
+                .lineSpacing(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
+                .padding(16)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
                 .id(prompt.id)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -200,7 +241,7 @@ struct TastingCoachView: View {
         }
 
         if !session.options.isEmpty && !session.isThinking && !recorder.isRecording {
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 ForEach(session.options, id: \.self) { option in
                     Button {
                         optionTapCount += 1
@@ -216,11 +257,25 @@ struct TastingCoachView: View {
                                 .foregroundStyle(.tertiary)
                         }
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 14)
+                        .padding(.vertical, 12)
                         .frame(maxWidth: .infinity)
                         .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14))
                     }
                     .buttonStyle(.plain)
+                }
+                HStack(spacing: 10) {
+                    ForEach(["Not sure", "None of these"], id: \.self) { answer in
+                        Button {
+                            optionTapCount += 1
+                            send(answer)
+                        } label: {
+                            Text(answer)
+                                .font(.subheadline)
+                                .frame(maxWidth: .infinity, minHeight: 28)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.secondary)
+                    }
                 }
             }
             .transition(.opacity)
@@ -380,6 +435,7 @@ private struct TranscriptSheet: View {
     TastingCoachView(
         context: CoachContext(
             itemDetails: SampleData.coffee.detailsDescription(includingRoasterNotes: false),
+            wheel: CoffeeTastersWheel.categories,
             vocabulary: FlavorWheel.categories.map { ($0.name, $0.notes) }
         )
     ) { _ in }

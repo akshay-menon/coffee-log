@@ -72,12 +72,15 @@ struct InsightsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("\(progress.hitCount) of \(progress.totalProducerNotes) roaster notes spotted")
                             .font(.subheadline.weight(.semibold))
-                        Text("\(progress.exactHits) exact · \(progress.closeHits) close across \(progress.evaluatedCups) \(progress.evaluatedCups == 1 ? "cup" : "cups")")
+                        Text("\(progress.exactHits) exact · \(progress.closeHits) close · \(progress.approximateHits) approximate, in \(progress.evaluatedCups) \(progress.evaluatedCups == 1 ? "cup" : "cups")")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .padding(.vertical, 4)
+
+                PalateTrendChart(trend: progress.trend)
+                    .padding(.vertical, 4)
 
                 if !progress.strongFamilies.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -117,7 +120,7 @@ struct InsightsView: View {
             } header: {
                 Text("Palate progress")
             } footer: {
-                Text("Measures how often your notes match the roaster's exactly or land in the same flavor family.")
+                Text("Counts a roaster's note as spotted if you found it, something very close, or another flavor in its family.")
             }
         }
     }

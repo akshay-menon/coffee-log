@@ -119,6 +119,13 @@ final class Coffee {
         return Double(ratings.reduce(0, +)) / Double(ratings.count)
     }
 
+    /// When the latest cup of this coffee was, or nil before the first one.
+    var lastCupDate: Date? { (tastings ?? []).map(\.date).max() }
+
+    var roasterAndOrigin: String {
+        [roaster, origin].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     /// Days elapsed since `roastDate`, or nil if no roast date is set (or it's in the future).
     var daysSinceRoast: Int? {
         guard let roastDate else { return nil }

@@ -16,7 +16,9 @@ nonisolated struct CoachContext {
     var itemDetails: String
     /// Notes the taster found in earlier tastings of the same item, newest first.
     var earlierNotes: [[String]] = []
-    /// The vocabulary to use for note names, as family → notes.
+    /// The tasting wheel the questions follow, center categories first.
+    var wheel: [WheelSegment]
+    /// The names to save notes under, as family → notes.
     var vocabulary: [(family: String, notes: [String])]
     var drink = "coffee"
 }
@@ -25,6 +27,8 @@ nonisolated struct CoachContext {
 nonisolated struct CoachTurn: Codable, Equatable {
     var message: String
     var options: [String]
+    /// Where the question is on the wheel, center first; empty for questions off the wheel.
+    var path: [String]
     var notes: [String]
     var done: Bool
     var summary: String
@@ -32,12 +36,17 @@ nonisolated struct CoachTurn: Codable, Equatable {
     static let schema: [String: Any] = [
         "type": "object",
         "additionalProperties": false,
-        "required": ["message", "options", "notes", "done", "summary"],
+        "required": ["message", "options", "path", "notes", "done", "summary"],
         "properties": [
             "message": ["type": "string", "description": "What you say to the taster: a short reaction to their answer and one prompt or question. One to three sentences."],
             "options": [
                 "type": "array",
-                "description": "Two to four short answers they can tap (one to four words each). Empty when done.",
+                "description": "Three to five short answers they can tap (one to four words each), five when there are that many sensible ones. No 'Not sure' or 'None of these'; the app adds those. Empty when done.",
+                "items": ["type": "string"],
+            ],
+            "path": [
+                "type": "array",
+                "description": "Where this question is on the wheel, center category first. Empty when it isn't about a part of the wheel.",
                 "items": ["type": "string"],
             ],
             "notes": [
@@ -55,7 +64,10 @@ nonisolated struct CoachTurn: Codable, Equatable {
 @Observable
 final class TastingCoachSession {
     private(set) var lines: [CoachLine] = []
+    static let maxOptions = 5
     private(set) var options: [String] = []
+    /// Where the current question is on the wheel, e.g. Fruity, Berry.
+    private(set) var path: [String] = []
     private(set) var notes: [String] = []
     private(set) var summary = ""
     private(set) var isDone = false
@@ -74,7 +86,7 @@ final class TastingCoachSession {
 
     func start() async {
         guard history.isEmpty else { return }
-        history.append(["role": "user", "content": "I'm ready. My cup has cooled a little. Let's start."])
+        history.append(["role": "user", "content": "I've let my cup cool for a few minutes and it's warm now. Let's start."])
         await requestTurn()
     }
 
@@ -123,7 +135,8 @@ final class TastingCoachSession {
             let turn = try JSONDecoder().decode(CoachTurn.self, from: json)
             history.append(["role": "assistant", "content": String(decoding: json, as: UTF8.self)])
             lines.append(CoachLine(role: .coach, text: turn.message))
-            options = turn.done ? [] : turn.options
+            options = turn.done ? [] : Array(turn.options.prefix(Self.maxOptions))
+            path = turn.done ? [] : turn.path
             notes = NoteText.normalize(turn.notes)
             if turn.done {
                 summary = turn.summary
@@ -138,31 +151,61 @@ final class TastingCoachSession {
         let vocabulary = context.vocabulary
             .map { "- \($0.family): \($0.notes.joined(separator: ", "))" }
             .joined(separator: "\n")
+        let wheel = context.wheel
+            .map { category in
+                (["- \(category.name)"] + category.children.map { segment in
+                    let outer = segment.children.map(\.name).joined(separator: ", ")
+                    return "  - \(segment.name)" + (outer.isEmpty ? "" : ": \(outer)")
+                }).joined(separator: "\n")
+            }
+            .joined(separator: "\n")
         var prompt = """
             You are a warm, encouraging \(context.drink) tasting coach. The person is drinking a cup right now \
             and wants to get better at identifying tasting notes. Guide them through the cup one step at a \
-            time, asking one question per turn.
+            time, asking one question per turn. The app has already had them let the cup cool for a few \
+            minutes, so don't ask them to wait.
+
+            The journey follows the tasting wheel below, from its center outward. Each thread narrows one ring \
+            at a time: a center category, then a segment inside it, then a specific note.
+            1. Smell: have them smell the cup, and ask which center categories the aroma is closest to.
+            2. First sip: slurp with a little air and let it cover the tongue. Which center category stands out?
+            3. Narrow it: ask about the segments of the category they chose, then the specific notes of the \
+            segment they chose. Say briefly how two similar notes differ (e.g. lemon is sharper, orange is sweeter).
+            4. Look elsewhere: once a thread ends in a note, ask what else is there and follow a second thread, \
+            and a third if they notice one, in other parts of the wheel.
+            5. Acidity, sweetness and body: ask briefly what kind they are, one at a time.
+            6. Finish: what's left after swallowing, and does it add a note?
+            Skip or revisit steps as their answers suggest.
+
+            Options:
+            - Give five tappable options whenever the wheel offers that many sensible ones, and never fewer than \
+            three. They are all real answers: the app adds its own "Not sure" and "None of these" buttons.
+            - Take them from the ring you're on, in plain words. Reword technical terms (e.g. "Vinegary" for \
+            acetic acid, "Crisp, like green apple" for malic acid).
+            - The center has nine categories, so choose the five that make the most useful contrast. After "None \
+            of these", offer the ones you left out. After "Not sure", give a concrete way to check (compare it \
+            with a familiar food, or take another sip) and ask an easier contrast.
+            - Bring up the "Other" category and faults like burnt or sour only if they describe something off.
 
             How to coach:
-            - Move through the cup in order: aroma, first impression, acidity (what kind of brightness), \
-            sweetness (what kind), flavors, body/mouthfeel, finish. Skip or revisit steps as their answers suggest.
-            - Give practical prompts: smell before sipping, slurp with a little air, hold it on the tongue, \
-            notice the aftertaste after swallowing.
-            - Prefer contrast questions that narrow things down, from a family to a specific note: \
-            "Is the brightness more citrus-like or more like berries?", then "fresh blueberry or blueberry jam?". \
-            Offer two to four tappable options, and always include a way out like "Not sure" or "Neither".
             - Accept vague or "wrong-sounding" answers; there are no wrong answers. Reflect their words back \
             and help them name what they're noticing. Keep it short and conversational.
-            - Add a note to `notes` only once they've confirmed it or clearly described it. Use names from the \
-            vocabulary below when they fit; keep one flavor per note.
-            - After about six to ten questions, or when they say they're done, wrap up: set `done` to true, \
+            - Set `path` to where you are on the wheel, center first, e.g. ["Fruity", "Berry"]. Leave it empty \
+            when the question isn't about a part of the wheel.
+            - Add a note to `notes` only once they've confirmed it or clearly described it; keep one flavor per \
+            note. Write it with a name from the saved names below when one fits (e.g. "Herbal" for herb-like). If \
+            they can't get to a specific note, save the segment, e.g. "Berry".
+            - After about eight to ten questions, or when they say they're done, wrap up: set `done` to true, \
             give the final `notes`, and write the `summary`.
 
             You coach blind: you are not told the producer's tasting notes. Don't guess what they "should" taste \
             or steer toward particular notes; follow what they notice. You may use general knowledge of the \
             origin and process to choose which contrasts to offer.
 
-            Vocabulary:
+            The tasting wheel (center category, then segment: specific notes):
+            \(wheel)
+
+            Saved names:
             \(vocabulary)
 
             The \(context.drink):

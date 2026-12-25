@@ -8,12 +8,25 @@ struct CoffeeListView: View {
     @State private var showingNewCoffee = false
     @State private var showingSettings = false
     @State private var brewingCoffee: Coffee?
+    @Environment(AppNavigation.self) private var navigation
 
-    private var activeCoffees: [Coffee] { coffees.filter { !$0.isFinished } }
-    private var finishedCoffees: [Coffee] { coffees.filter(\.isFinished) }
+    /// The coffee of the most recent cup.
+    private var nowDrinking: Coffee? {
+        coffees
+            .filter { $0.lastCupDate != nil }
+            .max { ($0.lastCupDate ?? .distantPast) < ($1.lastCupDate ?? .distantPast) }
+    }
+
+    /// Everything else, with the ones you drank or added most recently first.
+    private func otherCoffees(than current: Coffee?) -> [Coffee] {
+        coffees
+            .filter { $0 !== current }
+            .sorted { ($0.lastCupDate ?? $0.addedAt) > ($1.lastCupDate ?? $1.addedAt) }
+    }
 
     var body: some View {
-        NavigationStack {
+        @Bindable var navigation = navigation
+        NavigationStack(path: $navigation.coffeesPath) {
             Group {
                 if coffees.isEmpty {
                     ContentUnavailableView {
@@ -25,51 +38,46 @@ struct CoffeeListView: View {
                             .buttonStyle(.borderedProminent)
                     }
                 } else {
+                    let current = nowDrinking
+                    let others = otherCoffees(than: current)
                     List {
-                        if !activeCoffees.isEmpty {
-                            Section("Now drinking") {
-                                ForEach(activeCoffees) { coffee in
-                                    NavigationLink(value: coffee) {
-                                        ActiveCoffeeRow(coffee: coffee) {
-                                            brewingCoffee = coffee
-                                        }
-                                    }
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                        Button("Delete", role: .destructive) {
-                                            context.delete(coffee)
-                                        }
-                                        Button {
-                                            withAnimation { coffee.isFinished = true }
-                                        } label: {
-                                            Label("Finish", systemImage: "archivebox")
-                                        }
-                                        .tint(.orange)
-                                    }
+                        if let current {
+                            Section {
+                                NavigationLink(value: current) {
+                                    NowDrinkingCard(coffee: current) { brewingCoffee = current }
                                 }
+                                .navigationLinkIndicatorVisibility(.hidden)
+                                // The row reads as one element, which hides its Brew button from VoiceOver.
+                                .accessibilityAction(named: "Brew a cup") { brewingCoffee = current }
+                                .listRowBackground(Color.accentColor.opacity(0.16))
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) { rowActions(current) }
+                            } header: {
+                                Text("Now drinking")
                             }
                         }
 
-                        if !finishedCoffees.isEmpty {
-                            Section("Finished") {
-                                ForEach(finishedCoffees) { coffee in
+                        if !others.isEmpty {
+                            Section(current == nil ? "Your coffees" : "Other coffees") {
+                                ForEach(others) { coffee in
                                     NavigationLink(value: coffee) {
                                         CoffeeRow(coffee: coffee)
                                     }
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                        Button("Delete", role: .destructive) {
-                                            context.delete(coffee)
-                                        }
-                                        Button {
-                                            withAnimation { coffee.isFinished = false }
-                                        } label: {
-                                            Label("Reopen", systemImage: "arrow.uturn.backward")
-                                        }
-                                        .tint(Color.accentColor)
+                                    .swipeActions(edge: .leading) {
+                                        Button("Brew", systemImage: "cup.and.saucer.fill") { brewingCoffee = coffee }
+                                            .tint(Color.accentColor)
                                     }
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) { rowActions(coffee) }
                                 }
                             }
                         }
                     }
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if let cup = navigation.loggedCup, !cup.isFirst {
+                    CupLoggedSnackbar(cup: cup)
+                        .id(cup.id)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .navigationTitle("Coffees")
@@ -95,62 +103,61 @@ struct CoffeeListView: View {
             }
         }
     }
+
+    @ViewBuilder
+    private func rowActions(_ coffee: Coffee) -> some View {
+        Button("Delete", role: .destructive) {
+            context.delete(coffee)
+        }
+        Button {
+            withAnimation { coffee.isFinished.toggle() }
+        } label: {
+            if coffee.isFinished {
+                Label("Reopen", systemImage: "arrow.uturn.backward")
+            } else {
+                Label("Finish", systemImage: "archivebox")
+            }
+        }
+        .tint(.orange)
+    }
 }
 
-/// Rich row for bags currently in rotation, with freshness info and a one-tap Brew button.
-struct ActiveCoffeeRow: View {
+/// The coffee you logged last: bigger than the other rows, with a full-width Brew button.
+struct NowDrinkingCard: View {
     let coffee: Coffee
     let onBrew: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            CoffeeThumbnail(data: coffee.photoData, size: 54)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(coffee.displayName)
-                    .font(.headline)
-                    .fontDesign(.serif)
-                    .lineLimit(1)
-                let subtitle = [coffee.roaster, coffee.origin]
-                    .filter { !$0.isEmpty }
-                    .joined(separator: " · ")
-                if !subtitle.isEmpty {
-                    Text(subtitle)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                CoffeeThumbnail(data: coffee.photoData, size: 84)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(coffee.displayName)
+                        .font(.title2.weight(.semibold))
+                        .fontDesign(.serif)
+                        .lineLimit(2)
+                    if !coffee.roasterAndOrigin.isEmpty {
+                        Text(coffee.roasterAndOrigin)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    CoffeeStats(coffee: coffee)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                HStack(spacing: 6) {
-                    if let average = coffee.averageRating {
-                        Label(average.formatted(.number.precision(.fractionLength(1))), systemImage: "star.fill")
-                            .foregroundStyle(.orange)
-                    }
-                    let count = coffee.tastings?.count ?? 0
-                    Text(count == 1 ? "1 cup" : "\(count) cups")
-                        .foregroundStyle(.secondary)
                     if let freshness = coffee.freshnessLabel {
-                        Text("·")
-                            .foregroundStyle(.tertiary)
                         Text(freshness)
-                            .foregroundStyle(Color.accentColor)
-                            .lineLimit(1)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
                 }
-                .font(.caption)
             }
-            Spacer(minLength: 4)
-            Button {
-                onBrew()
-            } label: {
-                Text("Brew")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+            Button(action: onBrew) {
+                Text("Brew a cup")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 32)
             }
-            .buttonStyle(.bordered)
-            .tint(Color.accentColor)
-            .clipShape(Capsule())
+            .buttonStyle(.borderedProminent)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 8)
     }
 }
 
@@ -164,22 +171,39 @@ struct CoffeeRow: View {
                 Text(coffee.displayName)
                     .font(.headline)
                     .fontDesign(.serif)
-                Text([coffee.roaster, coffee.origin].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 8) {
-                    if let average = coffee.averageRating {
-                        Label(average.formatted(.number.precision(.fractionLength(1))), systemImage: "star.fill")
-                            .foregroundStyle(.orange)
-                    }
-                    let count = coffee.tastings?.count ?? 0
-                    Text(count == 1 ? "1 cup" : "\(count) cups")
+                if !coffee.roasterAndOrigin.isEmpty {
+                    Text(coffee.roasterAndOrigin)
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
-                .font(.caption)
+                CoffeeStats(coffee: coffee)
+                    .font(.caption)
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// "★ 4.0 · 2 cups · Finished". One line of text, because a `Label` in a list reserves a wide
+/// column for its icon and squashes the rating.
+private struct CoffeeStats: View {
+    let coffee: Coffee
+
+    var body: some View {
+        let count = coffee.tastings?.count ?? 0
+        let cups = count == 0 ? "Not brewed yet" : count == 1 ? "1 cup" : "\(count) cups"
+        let details = coffee.isFinished ? "\(cups) · Finished" : cups
+        Group {
+            if let average = coffee.averageRating {
+                let rating = average.formatted(.number.precision(.fractionLength(1)))
+                let stars = Text("\(Image(systemName: "star.fill")) \(rating)").foregroundStyle(.orange)
+                Text("\(stars) · \(details)")
+                    .accessibilityLabel("Rated \(rating), \(details)")
+            } else {
+                Text(details)
+            }
+        }
+        .foregroundStyle(.secondary)
     }
 }
 
@@ -207,5 +231,6 @@ struct CoffeeThumbnail: View {
 
 #Preview {
     CoffeeListView()
+        .environment(AppNavigation())
         .modelContainer(SampleData.container)
 }

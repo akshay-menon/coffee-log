@@ -56,7 +56,7 @@ struct CoffeeDetailView: View {
                         withAnimation { coffee.isFinished.toggle() }
                     } label: {
                         Label(
-                            coffee.isFinished ? "Move to Now drinking" : "Mark bag finished",
+                            coffee.isFinished ? "Mark bag not finished" : "Mark bag finished",
                             systemImage: coffee.isFinished ? "arrow.uturn.backward" : "archivebox"
                         )
                     }
@@ -195,7 +195,7 @@ struct CoffeeDetailView: View {
             Text("Cups")
         } footer: {
             if coffee.sortedTastings.contains(where: { $0.hasRoasterMatches }) {
-                Text("✓ outlined notes match the roaster's exactly; ≈ dashed ones are in the same flavor family.")
+                Text("Compared with the roaster's notes: ✓ exact, ≈ very close, ~ same flavor family.")
             }
         }
     }

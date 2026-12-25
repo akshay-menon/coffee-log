@@ -26,6 +26,8 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
 ## v1 — Logging (current)
 
 - Coffees tab: list of bags, add/edit/delete, detail page with roaster notes and cups.
+  "Now drinking" is one large card: the coffee of the most recent cup. All the rest are compact rows under
+  "Other coffees", most recently drunk or added first; finished bags are tagged "Finished".
 - Scan the bag: take or choose a photo of the bag and the form fills in from the label.
   All on-device: Vision reads the text, Apple Intelligence (Foundation Models) structures it.
   Without Apple Intelligence (or if it fails) a rule-based parser fills what it can.
@@ -35,9 +37,16 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
   into flavor notes (Apple Intelligence, or keyword matching against the flavor wheel as fallback).
   The flavor-wheel picker is the secondary way to add or adjust notes. The raw description is kept.
   Recipe pre-fills from the last cup of the same coffee.
+  "Adjust recipe" slides up a panel of controls, with the recipe in view above it.
+  A lock beside the ratio (on by default for new cups) links coffee and water: changing one recalculates the other;
+  changing the ratio keeps the coffee and recalculates the water.
+- Saving a new cup returns to the Coffees tab and confirms it: a small celebration for the first cup of a coffee,
+  a snackbar with the cup number after that. Both go away by themselves. Editing a cup does neither.
 - "Compare with roaster" reveal on the tasting form; matched notes highlighted in cup rows.
-  Matches are exact (same note) or close (same flavor family: another note in that family, or
-  family words like "berry-like" anywhere in the description), with a line explaining each close match.
+  Each roaster's note is graded: exact (1; plurals, typos and other names count), close (0.8; near neighbors like Lemon and
+  Lime, or Chocolate and Milk chocolate), approximate (0.5; same flavor family, or family words like "berry-like" in the
+  description) or missed (0). The average is the cup's match score. One of your notes backs only one of theirs, and
+  flavors you say are absent ("not smoky") don't count. Scores and note-by-note results go to Claude for the next recipe.
 - Notes are always one flavor each: "Strawberry, Pecan, Toffee" is split wherever notes come in.
 - Cups tab: every tasting, newest first.
 - Coffee guide (Claude): on each coffee, "About this coffee" (origin, process, variety, altitude, what
@@ -47,13 +56,17 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
   first cup is logged. Claude Sonnet 5.5, about 1¢ per coffee.
 - Today's recipe (Claude): logging a cup opens with a recipe for this cup, planned from the bag and earlier
   cups' ratings and comments (small changes, with the reasoning), and fills in the measurements. The first cup
-  uses the coffee guide's recipe.
-- Tasting coach (Claude): "Not sure? Let Claude guide you" on the cup form opens a guided tasting. Claude asks one
-  question at a time (aroma, acidity, sweetness, flavors from family to specific note, body, finish), with tappable
-  answers or voice/typed replies, then fills in notes and a description. Coached blind: it isn't told the roaster's
-  notes, so "Compare with roaster's notes" stays an honest test. No timing; start whenever the cup has cooled a bit.
+  uses the coffee guide's recipe. Once you change the recipe, the suggestion is marked "Adjusted from the
+  suggestion" with a reset; its text stays as written. "Regenerate from past cups" asks Claude for a different recipe
+  from the earlier cups' recipes, ratings, notes, descriptions, scores and comments; "Adjust recipe" is the manual way.
+- Guided tasting (Claude): opens by having you let the cup cool for a few minutes (no timer), then asks one question at
+  a time along the Coffee Taster's Flavor Wheel (SCA/WCR, `CoffeeTastersWheel.swift`): smell, first sip, then center
+  category → segment → specific note, a second or third thread, acidity/sweetness/body, finish. Up to five tappable
+  answers plus "Not sure" and "None of these", or voice/typed replies; a trail shows where you are on the wheel. Fills in
+  notes and a description. Coached blind: it isn't told the roaster's notes, so "Compare with roaster's notes" stays honest.
 - Insights tab (Swift Charts): totals, top coffees, flavor families you notice (with your average
-  rating for cups containing them), notes in your 4★+ cups, and average rating by origin.
+  rating for cups containing them), notes in your 4★+ cups, and average rating by origin. Palate progress shows the
+  share of roaster notes you spot (exact or same family) and its trend: a line pooling your last 5 cups, a dot per day.
 
 ## v2 — Learning (next)
 

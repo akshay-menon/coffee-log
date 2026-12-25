@@ -35,15 +35,33 @@ struct TasteInsights {
         var rate: Double { total > 0 ? Double(hits) / Double(total) : 0 }
     }
 
+    /// One day's cups with notes to compare.
+    struct PalateDay: Identifiable {
+        let date: Date
+        /// Producer notes spotted that day, exactly or in the same family.
+        let hits: Int
+        let total: Int
+        /// The rate over the last `trendWindow` cups as of the end of that day; nil until there are enough cups.
+        let recentRate: Double?
+        var id: Date { date }
+        var rate: Double { total > 0 ? Double(hits) / Double(total) : 0 }
+    }
+
+    /// How many cups the trend line pools.
+    static let trendWindow = 5
+
     struct PalateProgress {
         let evaluatedCups: Int
         let totalProducerNotes: Int
         let exactHits: Int
         let closeHits: Int
+        let approximateHits: Int
         let strongFamilies: [FamilyAccuracy]
         let missedNotes: [NoteCount]
+        /// Oldest day first.
+        let trend: [PalateDay]
 
-        var hitCount: Int { exactHits + closeHits }
+        var hitCount: Int { exactHits + closeHits + approximateHits }
         var matchRate: Double {
             totalProducerNotes > 0 ? Double(hitCount) / Double(totalProducerNotes) : 0
         }
@@ -120,8 +138,10 @@ struct TasteInsights {
         var totalProducerNotes = 0
         var exactHits = 0
         var closeHits = 0
+        var approximateHits = 0
         var familyStats: [String: (hits: Int, total: Int)] = [:]
         var missedCounts: [String: Int] = [:]
+        var cupScores: [CupScore] = []
 
         for tasting in tastings {
             guard let producerNotes = tasting.coffee?.roasterNotes, !producerNotes.isEmpty else { continue }
@@ -133,11 +153,15 @@ struct TasteInsights {
                 description: tasting.tastingDescription,
                 families: vocabulary
             )
+            cupScores.append(CupScore(
+                date: tasting.date, hits: matches.filter { $0.level != .none }.count, total: matches.count
+            ))
             for match in matches {
                 totalProducerNotes += 1
                 let isHit = match.level != .none
                 if match.level == .exact { exactHits += 1 }
                 if match.level == .close { closeHits += 1 }
+                if match.level == .approximate { approximateHits += 1 }
                 if let family = NoteMatcher.family(of: match.producerNote, in: vocabulary) {
                     var current = familyStats[family.name] ?? (0, 0)
                     current.total += 1
@@ -170,11 +194,39 @@ struct TasteInsights {
                 totalProducerNotes: totalProducerNotes,
                 exactHits: exactHits,
                 closeHits: closeHits,
+                approximateHits: approximateHits,
                 strongFamilies: strong,
-                missedNotes: missed
+                missedNotes: missed,
+                trend: Self.trend(of: cupScores)
             )
         } else {
             palateProgress = nil
+        }
+    }
+
+    private struct CupScore {
+        let date: Date
+        let hits: Int
+        let total: Int
+    }
+
+    private static func trend(of scores: [CupScore]) -> [PalateDay] {
+        let sorted = scores.filter { $0.total > 0 }.sorted { $0.date < $1.date }
+        let calendar = Calendar.current
+        let byDay = Dictionary(grouping: sorted.indices) { calendar.startOfDay(for: sorted[$0].date) }
+        return byDay.sorted { $0.key < $1.key }.map { day, indices in
+            let cupsSoFar = (indices.max() ?? 0) + 1
+            var recentRate: Double?
+            if cupsSoFar >= trendWindow {
+                let recent = sorted[(cupsSoFar - trendWindow)..<cupsSoFar]
+                recentRate = Double(recent.map(\.hits).reduce(0, +)) / Double(recent.map(\.total).reduce(0, +))
+            }
+            return PalateDay(
+                date: day,
+                hits: indices.map { sorted[$0].hits }.reduce(0, +),
+                total: indices.map { sorted[$0].total }.reduce(0, +),
+                recentRate: recentRate
+            )
         }
     }
 
