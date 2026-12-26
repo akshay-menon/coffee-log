@@ -1,7 +1,8 @@
+import SwiftData
 import SwiftUI
 
 enum AppTab: Hashable {
-    case coffees, cups, insights
+    case home, coffees, insights
 }
 
 /// What the confirmation shows about a cup that was just logged.
@@ -17,25 +18,29 @@ struct LoggedCup: Identifiable, Equatable {
     var isFirst: Bool { cupNumber == 1 }
 }
 
-/// The selected tab and the Coffees tab's stack, plus the confirmation shown after logging a cup.
+/// The selected tab and the Home tab's stack, plus the confirmation shown after logging a cup.
 @Observable
 final class AppNavigation {
-    var tab = AppTab.coffees
-    var coffeesPath = NavigationPath()
+    var tab = AppTab.home
+    var homePath = NavigationPath()
+    /// Temporary override while choosing which open bag to brew next.
+    var featuredBagID: PersistentIdentifier?
+
     /// The cup being confirmed: a celebration if it's the first of its coffee, otherwise a snackbar.
     private(set) var loggedCup: LoggedCup?
 
     @ObservationIgnored private var confirmation: Task<Void, Never>?
 
-    /// Goes back to the Coffees screen and confirms the cup there.
+    /// Goes back to Home and confirms the cup there.
     func cupLogged(_ cup: LoggedCup) {
         // The cup form still covers the screen, so jump there without animating.
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             loggedCup = nil
-            tab = .coffees
-            coffeesPath = NavigationPath()
+            featuredBagID = nil
+            tab = .home
+            homePath = NavigationPath()
         }
 
         confirmation?.cancel()

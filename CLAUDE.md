@@ -36,7 +36,7 @@ Personal iOS app for logging coffees and learning tasting notes. Product spec: `
 - `CoffeeLog/Services/NoteMatcher` — graded matching of roaster notes (exact / close / approximate, with a score);
   near neighbors come from `FlavorCategory.groups`. Results feed the next-cup plan through `Tasting.recipeDescription`;
   `TasteInsights` — aggregates for the Insights tab (top coffees, families, favorite notes, origins).
-- `CoffeeLog/Services/AppNavigation` — selected tab, the Coffees tab's stack, and the confirmation after logging a cup
+- `CoffeeLog/Services/AppNavigation` — selected tab, Home stack, temporary bag selection and confirmation after logging a cup
   (`FirstCupCelebration` / `CupLoggedSnackbar`). In the environment from `ContentView`.
 - `CoffeeLog/Preview Content` — in-memory sample data for `#Preview`s. In Debug builds, launching with
   `-seedSampleData` (e.g. `xcrun simctl launch <udid> com.akshaymenon.CoffeeLog -seedSampleData`)

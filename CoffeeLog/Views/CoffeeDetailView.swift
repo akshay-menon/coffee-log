@@ -104,30 +104,10 @@ struct CoffeeDetailView: View {
             .padding(14)
             .foregroundStyle(.black)
             .background(coffee.printStyle.color)
-            HStack(spacing: 0) {
-                ForEach(CoffeePage.allCases, id: \.self) { tab in
-                    let active = tab == page
-                    let title = tab == .cups ? "\(count) \(count == 1 ? "cup" : "cups")" : tab.rawValue
-                    Button { selectedPage = tab } label: {
-                        Text(title)
-                            .font(.headline)
-                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                            .multilineTextAlignment(.center)
-                            .padding(.vertical, 6)
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                            .foregroundStyle(active ? .black : Color.primary)
-                            .background(active ? coffee.printStyle.color : Color.paper)
-                            .overlay(alignment: .bottom) {
-                                if active { Rectangle().fill(.black).frame(height: 3) }
-                            }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(active ? .isSelected : [])
-                    .accessibilityShowsLargeContentViewer { Text(title) }
-                }
+            PrintTabs(options: CoffeePage.allCases, selection: page, color: coffee.printStyle.color,
+                      select: { selectedPage = $0 }) { tab in
+                tab == .cups ? "\(count) \(count == 1 ? "cup" : "cups")" : tab.rawValue
             }
-            .overlay(alignment: .bottom) { Rectangle().frame(height: 1) }
         }
     }
 

@@ -64,9 +64,13 @@ final class Tasting {
         return "- " + parts.joined(separator: "; ")
     }
 
+    var hasTastingNotes: Bool {
+        !flavorNotes.isEmpty || !tastingDescription.isEmpty
+    }
+
     /// How near the cup came to the roaster's notes, as Claude is told it, or nil if there's nothing to compare.
     private var roasterComparisonDescription: String? {
-        guard !flavorNotes.isEmpty || !tastingDescription.isEmpty else { return nil }
+        guard hasTastingNotes else { return nil }
         let matches = roasterMatches
         guard !matches.isEmpty else { return nil }
         let details = matches.map { match in

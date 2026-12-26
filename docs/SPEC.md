@@ -25,9 +25,15 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
 
 ## v1 — Logging (current)
 
-- Coffees tab: list of bags, add/edit/delete, detail page with roaster notes and cups.
-  "Now drinking" is one large card: the coffee of the most recent cup. All the rest are compact rows under
-  "Other coffees", most recently drunk or added first; finished bags are tagged "Finished".
+- Home features the most recently brewed open bag, falling back to the newest open bag.
+  Switch bags temporarily from the header, brew a cup or add a new bag.
+  The three most recent cups across all bags appear below the short poster, with "Add notes" for
+  recipe-only cups. Show up to four tasting notes over two lines. Open the cup to see all
+  notes. Accessibility text sizes show all notes on Home.
+  "All cups" opens the full journal, newest first, with a filter for ratings of four stars or higher.
+- Coffees groups bags into "Currently drinking" and "Finished", ordered by last brew or date added for unbrewed bags.
+  Each row shows bag details, cup count and average rating when available. Tap through to roaster
+  notes and cups, swipe right to brew, or swipe left to finish or reopen the bag.
 - Scan the bag: take or choose a photo of the bag and the form fills in from the label.
   All on-device: Vision reads the text, Apple Intelligence (Foundation Models) structures it.
   Without Apple Intelligence (or if it fails) a rule-based parser fills what it can.
@@ -40,7 +46,7 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
   "Adjust recipe", or a tap on any recipe tile, slides up a panel of controls, with the recipe in view above it.
   A lock beside the ratio (on by default for new cups) links coffee and water: changing one recalculates the other;
   changing the ratio keeps the coffee and recalculates the water.
-- Saving a new cup returns to the Coffees tab and confirms it: a small celebration for the first cup of a coffee,
+- Saving a new cup clears any temporary bag selection and returns to Home with a small celebration for the first cup of a coffee,
   a snackbar with the cup number after that. Both go away by themselves. Editing a cup does neither.
 - "Compare with roaster" reveal on the tasting form; matched notes highlighted in cup rows.
   Each roaster's note is graded: exact (1; plurals, typos and other names count), close (0.8; near neighbors like Lemon and
@@ -48,7 +54,6 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
   description) or missed (0). The average is the cup's match score. One of your notes backs only one of theirs, and
   flavors you say are absent ("not smoky") don't count. Scores and note-by-note results go to Claude for the next recipe.
 - Notes are always one flavor each: "Strawberry, Pecan, Toffee" is split wherever notes come in.
-- Cups tab: every tasting, newest first.
 - Coffee guide (Claude): on each coffee, "About this coffee" (origin, process, variety, altitude, what
   to look for) and "How to brew it" (AeroPress recipe with the reasoning behind each setting from roast, process, density and freshness — no how-to steps — plus fixes for sour/bitter cups). Written
   once when the coffee is first opened (needs an Anthropic API key in Settings), saved on the coffee,
@@ -64,9 +69,30 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
   category → segment → specific note, a second or third thread, acidity/sweetness/body, finish. Up to five tappable
   answers plus "Not sure" and "None of these", or voice/typed replies; a trail shows where you are on the wheel. Fills in
   notes and a description. Coached blind: it isn't told the roaster's notes, so "Compare with roaster's notes" stays honest.
-- Insights tab (Swift Charts): totals, top coffees, flavor families you notice (with your average
-  rating for cups containing them), notes in your 4★+ cups, and average rating by origin. Palate progress shows the
-  share of roaster notes you spot (exact or same family) and its trend: a line pooling your last 5 cups, a dot per day.
+- Insights opens with a personal coffee profile. Favorites are cups rated 4★ or higher or marked
+  “Would buy again”. A local summary works without a key. With a key and at least two favorite cups,
+  Claude compares aggregate counts for favorites and other rated cups (origins, roasts, processes and
+  the drinker's flavor notes). The summary is cached on the device across launches and refreshed on
+  opening Insights when those counts change. Unbrewed bags and recipe edits don't trigger a request.
+  The illustrated title is chosen locally from the most frequent flavor family in favorites. Each cup
+  counts once per family. A family needs two cups, and an established title changes only when another
+  family leads by at least two cups or the original family stops qualifying.
+- Insights shows coffee and cup totals and the average across rated cups, followed by three detail links and an inline gallery.
+  Palate progress shows exact, close, same-family and missed roaster notes, a five-cup rolling trend,
+  daily scores, strong families and missed notes. Flavor families and Origins you enjoy each show
+  the first entry in rating order on a Pocket poster, even when viewing frequency. Ties favor more
+  rated cups, then more total cups, then alphabetical order. The flavor poster uses the family's
+  color and print, with a citrus slice for Citrus. The origin poster uses lavender and contour rings.
+  Both the score and frequency views are computed locally. Top coffees shows
+  the three coffees with the highest average ratings, newest bag first on ties. Each print opens
+  the corresponding coffee directly. Origins you enjoy highlights the highest rated and most brewed origins
+  on the overview. The detail opens on Highest rated and can switch to Most brewed. Origins are
+  grouped as entered, including blends. Opening Origins with rated data and a key requests a separate
+  one-sentence Claude summary about brew frequency or ties using only origin labels, counts of
+  total and rated cups, and average ratings.
+  It uses the same on-device caching and local fallback as the profile.
+  Both rankings use only rated cups for averages and all
+  logged cups for frequency. Each family counts at most once per cup.
 
 ## v2 — Learning (next)
 

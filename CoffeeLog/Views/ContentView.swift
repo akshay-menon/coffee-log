@@ -10,19 +10,19 @@ struct ContentView: View {
 
     @AppStorage("darkMode") private var darkMode: Bool?
     @State private var navigation = AppNavigation()
-    @State private var cupsPath = NavigationPath()
+    @State private var coffeesPath = NavigationPath()
     @State private var insightsPath = NavigationPath()
     @State private var tabHeight: CGFloat = 0
 
     var body: some View {
         @Bindable var navigation = navigation
         TabView(selection: $navigation.tab) {
-            Tab("Coffees", image: "TabCoffees", value: AppTab.coffees) {
-                CoffeeListView(darkMode: $darkMode)
+            Tab("Home", image: "TabHome", value: AppTab.home) {
+                HomeView(darkMode: $darkMode)
                     .toolbarVisibility(.hidden, for: .tabBar)
             }
-            Tab("Cups", image: "TabCups", value: AppTab.cups) {
-                TastingHistoryView(path: $cupsPath)
+            Tab("Coffees", image: "TabCoffees", value: AppTab.coffees) {
+                CoffeeListView(path: $coffeesPath)
                     .toolbarVisibility(.hidden, for: .tabBar)
             }
             Tab("Insights", image: "TabInsights", value: AppTab.insights) {
@@ -36,8 +36,8 @@ struct ContentView: View {
             InkTabBar { tab in
                 if navigation.tab == tab {
                     switch tab {
-                    case .coffees: navigation.coffeesPath = NavigationPath()
-                    case .cups: cupsPath = NavigationPath()
+                    case .home: navigation.homePath = NavigationPath()
+                    case .coffees: coffeesPath = NavigationPath()
                     case .insights: insightsPath = NavigationPath()
                     }
                 } else {
@@ -70,25 +70,35 @@ private struct InkTabBar: View {
     let select: (AppTab) -> Void
     @Namespace private var highlight
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var selectionFill: Color {
+        let strong = contrast == .increased
+        return .black.opacity(scheme == .dark ? (strong ? 0.8 : 0.52) : (strong ? 0.19 : 0.09))
+    }
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
+            item(.home, "Home", .tabHome)
             item(.coffees, "Coffees", .tabCoffees)
-            item(.cups, "Cups", .tabCups)
             item(.insights, "Insights", .tabInsights)
         }
-        .padding(5)
+        .padding(4)
+        .frame(maxWidth: 272)
         .background {
-            Color.clear.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            Capsule()
+                .fill(.white.opacity(scheme == .dark ? 0.09 : 0))
+                .glassEffect(.regular, in: Capsule())
         }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.16), value: selection)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.32), value: selection)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 15)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity)
         .background {
-            LinearGradient(colors: [.paper.opacity(0), .paper.opacity(0.8), .paper, .paper],
+            LinearGradient(colors: [.paper.opacity(0), .paper.opacity(0.7), .paper, .paper],
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea(edges: .bottom)
                 .allowsHitTesting(false)
@@ -97,25 +107,26 @@ private struct InkTabBar: View {
 
     private func item(_ tab: AppTab, _ title: String, _ symbol: ImageResource) -> some View {
         let active = selection == tab
-        let layout = type >= .xLarge ? AnyLayout(VStackLayout(spacing: 3))
-                                     : AnyLayout(HStackLayout(spacing: 6))
         return Button { select(tab) } label: {
-            layout {
+            VStack(spacing: 3) {
                 Image(symbol)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 22, height: 22)
+                    .frame(width: 25, height: 25)
                     .accessibilityHidden(true)
-                Text(title).font(.footnote.weight(.semibold))
+                Text(title)
+                    .font(.caption.weight(active ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .foregroundStyle(active ? Color.paper : Color.primary)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .foregroundStyle(Color.primary)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, minHeight: 56)
             .background {
                 if active {
-                    RoundedRectangle(cornerRadius: 19, style: .continuous)
-                        .fill(Color.primary)
+                    Capsule()
+                        .fill(selectionFill)
                         .matchedGeometryEffect(id: "selection", in: highlight)
                 }
             }

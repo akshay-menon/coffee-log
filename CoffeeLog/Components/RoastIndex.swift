@@ -229,25 +229,26 @@ struct PrintMasthead<Actions: View>: View {
 
 struct PrintTile: View {
     let style: BagPrint
-    var size: CGFloat = 48
+    /// Pass nil to fill the available square in a grid.
+    var size: CGFloat? = 48
 
     var body: some View {
         Image(style.imageName)
             .renderingMode(.template)
             .resizable()
             .foregroundStyle(.black)
+            .aspectRatio(1, contentMode: .fit)
             .frame(width: size, height: size)
             .background(style.color)
             .accessibilityHidden(true)
     }
 }
 
-/// The text determines the poster's height. The print is clipped to a separate
-/// region below the name, so even unusually long bag and roaster names wrap safely.
+/// The print shares the title's height and stays out of the text column.
 struct BagLabel: View {
     let coffee: Coffee
     var caption: String
-    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 52
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 40
     @Environment(\.dynamicTypeSize) private var type
 
     private var title: String {
@@ -266,38 +267,33 @@ struct BagLabel: View {
                 Text(style.serial)
             }
             .printCaption()
-            .padding([.horizontal, .top], 16)
-            Text(title)
-                .font(.system(size: coffee.displayName.count > 18 ? titleSize * 0.8 : titleSize, weight: .bold))
-                .tracking(-1.8)
-                .accessibilityLabel(coffee.displayName)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 4)
-            HStack(alignment: .bottom, spacing: 0) {
-                VStack(alignment: .leading, spacing: 1) {
-                    if !coffee.origin.isEmpty { Text(coffee.origin) }
-                    Text(coffee.process.label)
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title)
+                    .font(.system(size: coffee.displayName.count > 18 ? titleSize * 0.8 : titleSize, weight: .bold))
+                    .tracking(-1.6)
+                    .minimumScaleFactor(type.isAccessibilitySize ? 1 : 0.8)
+                    .accessibilityLabel(coffee.displayName)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text([coffee.origin, coffee.process.label].filter { !$0.isEmpty }.joined(separator: " · "))
                     if !coffee.roaster.isEmpty { Text(coffee.roaster) }
                 }
-                .font(.subheadline.weight(.semibold))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 16)
-                .padding(.bottom, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .font(.footnote.weight(.semibold))
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, 16)
+            .padding(.trailing, type.isAccessibilitySize ? 16 : 110)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: type.isAccessibilitySize ? 0 : 126, alignment: .leading)
+            .overlay(alignment: .bottomTrailing) {
                 if !type.isAccessibilitySize {
-                    Color.clear.frame(maxWidth: 150, minHeight: 122)
-                        .overlay(alignment: .topLeading) {
-                            PrintTile(style: style, size: 166)
-                        }
-                        .clipped()
-                } else {
-                    PrintTile(style: style, size: 58).padding(12)
+                    PrintTile(style: style, size: 122).offset(x: 22)
                 }
             }
+            .clipped()
             footer
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -322,7 +318,7 @@ struct BagLabel: View {
         .font(.subheadline.weight(.semibold).monospacedDigit())
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
-        .padding(.vertical, 11)
+        .padding(.vertical, 7)
         .overlay(alignment: .top) { Rectangle().frame(height: 1.5) }
     }
 }

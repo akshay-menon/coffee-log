@@ -7,15 +7,19 @@ nonisolated struct TasteInsights: Sendable {
     struct Bag: Equatable, Sendable {
         let id: PersistentIdentifier
         let origin: String
+        let process: String
+        let roast: String
         let roasterNotes: [String]
         let cups: [Cup]
 
         @MainActor init(_ coffee: Coffee) {
             id = coffee.persistentModelID
             origin = coffee.origin.trimmingCharacters(in: .whitespaces)
+            process = coffee.process == .other ? "" : coffee.process.label
+            roast = coffee.roastLevel.label
             roasterNotes = coffee.roasterNotes
             cups = (coffee.tastings ?? []).map {
-                Cup(date: $0.date, rating: $0.rating, flavorNotes: $0.flavorNotes,
+                Cup(date: $0.date, rating: $0.rating, wouldBuyAgain: $0.wouldBuyAgain, flavorNotes: $0.flavorNotes,
                     tastingDescription: $0.tastingDescription)
             }
         }
@@ -24,29 +28,62 @@ nonisolated struct TasteInsights: Sendable {
     struct Cup: Equatable, Sendable {
         let date: Date
         let rating: Int
+        let wouldBuyAgain: Bool
         let flavorNotes: [String]
         let tastingDescription: String
     }
 
     let bags: [Bag]
+    let profileInput: CoffeeProfileInput
+    private let favoriteFamilies: [String: Int]
+
+    /// Keep the current illustration through ties and one-cup leads.
+    func profileFamily(previous: String) -> String {
+        guard let leader = favoriteFamilies.sorted(by: {
+            $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
+        }).first, leader.value >= 2 else { return "" }
+        if let count = favoriteFamilies[previous], count >= 2, leader.value - count < 2 {
+            return previous
+        }
+        return leader.key
+    }
 
     @concurrent static func calculate(_ bags: [Bag]) async -> TasteInsights {
         TasteInsights(bags: bags)
     }
 
-    struct RatedGroup: Identifiable {
+    struct GroupStat: Identifiable, Codable, Equatable {
         let name: String
-        let cups: Int
-        let averageRating: Double
-        var id: String { name }
-    }
-
-    struct FamilyStat: Identifiable {
-        let name: String
-        let color: Color
+        let ratedCups: Int
         let cups: Int
         let averageRating: Double?
         var id: String { name }
+    }
+
+    struct Rankings {
+        let byFrequency: [GroupStat]
+        let byRating: [GroupStat]
+
+        init(_ groups: [String: [Cup]]) {
+            byFrequency = groups.map { name, cups in
+                GroupStat(name: name, ratedCups: cups.count { $0.rating > 0 },
+                          cups: cups.count, averageRating: TasteInsights.average(cups.map(\.rating)))
+            }
+            .sorted { $0.cups == $1.cups ? $0.name < $1.name : $0.cups > $1.cups }
+
+            // Prefer the larger rated sample for ties. The stable sort preserves frequency then name.
+            byRating = byFrequency.filter { $0.ratedCups > 0 }.sorted {
+                ($0.averageRating ?? 0, $0.ratedCups) > ($1.averageRating ?? 0, $1.ratedCups)
+            }
+        }
+
+        var highest: ArraySlice<GroupStat> {
+            byRating.prefix { $0.averageRating == byRating.first?.averageRating }
+        }
+
+        var mostFrequent: ArraySlice<GroupStat> {
+            byFrequency.prefix { $0.cups == byFrequency.first?.cups }
+        }
     }
 
     struct NoteCount: Identifiable {
@@ -99,19 +136,16 @@ nonisolated struct TasteInsights: Sendable {
     let coffeeCount: Int
     let cupCount: Int
     let averageRating: Double?
-    /// Highest-rated coffees first.
+    /// Up to three coffees by average rating, newest bag first on ties.
     let topCoffees: [PersistentIdentifier]
-    /// Origins with at least one rated cup, best-rated first.
-    let origins: [RatedGroup]
-    /// Flavor families found in your cups, most frequent first.
-    let families: [FamilyStat]
-    /// Notes that show up in cups you rated 4★ or more, most frequent first.
-    let favoriteNotes: [NoteCount]
+    let origins: Rankings
+    let families: Rankings
     /// How accurately you're spotting producer notes across cups.
     let palateProgress: PalateProgress?
 
     init(bags: [Bag], families: [FlavorCategory]? = nil) {
         self.bags = bags
+        profileInput = CoffeeProfileInput(bags: bags)
         let vocabulary = families ?? FlavorWheel.categories
         let tastings = bags.flatMap(\.cups)
         coffeeCount = bags.count
@@ -121,49 +155,28 @@ nonisolated struct TasteInsights: Sendable {
         topCoffees = bags
             .compactMap { bag in Self.average(bag.cups.map(\.rating)).map { (bag.id, $0) } }
             .sorted { $0.1 > $1.1 }
-            .prefix(5)
+            .prefix(3)
             .map { $0.0 }
 
-        // Origins: average rating of every rated cup from that country.
+        // Keep blends under the origin as logged. Every brew contributes to frequency.
         var byOrigin: [String: [Cup]] = [:]
-        for bag in bags {
+        for bag in bags where !bag.origin.isEmpty && !bag.cups.isEmpty {
             byOrigin[bag.origin, default: []].append(contentsOf: bag.cups)
         }
-        origins = byOrigin
-            .compactMap { origin, cups -> RatedGroup? in
-                guard !origin.isEmpty, let rating = Self.average(cups.map(\.rating)) else { return nil }
-                return RatedGroup(name: origin, cups: cups.count, averageRating: rating)
-            }
-            .sorted { ($0.averageRating, $0.cups) > ($1.averageRating, $1.cups) }
+        origins = Rankings(byOrigin)
 
         // Flavor families: in how many cups each family appears, and how you rated those cups.
         var familyCups: [String: [Cup]] = [:]
+        var preferred: [String: Int] = [:]
         for tasting in tastings {
             let found = Set(tasting.flavorNotes.compactMap { NoteMatcher.family(of: $0, in: families)?.name })
-            for name in found { familyCups[name, default: []].append(tasting) }
-        }
-        self.families = vocabulary
-            .compactMap { family -> FamilyStat? in
-                guard let cups = familyCups[family.name], !cups.isEmpty else { return nil }
-                return FamilyStat(
-                    name: family.name,
-                    color: family.color,
-                    cups: cups.count,
-                    averageRating: Self.average(cups.map(\.rating))
-                )
+            for name in found {
+                familyCups[name, default: []].append(tasting)
+                if tasting.isFavorite { preferred[name, default: 0] += 1 }
             }
-            .sorted { $0.cups > $1.cups }
-
-        // Notes in your favorite cups.
-        var counts: [String: Int] = [:]
-        for tasting in tastings where tasting.rating >= 4 {
-            for note in Set(tasting.flavorNotes) { counts[note, default: 0] += 1 }
         }
-        favoriteNotes = counts
-            .map { NoteCount(note: $0.key, count: $0.value) }
-            .sorted { ($0.count, $1.note) > ($1.count, $0.note) }
-            .prefix(10)
-            .map { $0 }
+        favoriteFamilies = preferred
+        self.families = Rankings(familyCups)
 
         // Palate progress: how often you spot producer notes (exact or same family).
         var evaluatedCups = 0

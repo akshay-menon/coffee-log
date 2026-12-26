@@ -2,82 +2,60 @@ import SwiftData
 import SwiftUI
 
 struct TastingHistoryView: View {
-    @Binding var path: NavigationPath
     @State private var favoritesOnly = false
 
     var body: some View {
-        NavigationStack(path: $path) {
-            Daybook(favoritesOnly: $favoritesOnly)
-                .indexMastheadBackground()
-                .toolbar(.hidden, for: .navigationBar)
-                .navigationDestination(for: Tasting.self) { TastingDetailView(tasting: $0) }
-        }
+        Daybook(favoritesOnly: $favoritesOnly)
+            .navigationTitle("Cups")
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 
-/// Insights opens this same journal scoped to cups behind a particular note.
 struct Daybook: View {
     @Environment(\.dynamicTypeSize) private var type
     @Binding private var favoritesOnly: Bool
     @Query private var tastings: [Tasting]
-    private let note: String?
 
-    init(favoritesOnly: Binding<Bool>, note: String? = nil) {
+    init(favoritesOnly: Binding<Bool>) {
         self._favoritesOnly = favoritesOnly
-        self.note = note
         let filter: Predicate<Tasting>? = favoritesOnly.wrappedValue ? #Predicate { $0.rating >= 4 } : nil
         _tastings = Query(filter: filter, sort: \Tasting.date, order: .reverse)
     }
 
     var body: some View {
-        let cups = note.map { flavor in
-            tastings.filter { $0.flavorNotes.contains(flavor) && $0.coffee != nil }
-        } ?? tastings
+        let cups = tastings
         PrintList {
-            if let note {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(note).font(.largeTitle.bold()).tracking(-1)
-                    Text("\(cups.count) \(cups.count == 1 ? "cup" : "cups") rated 4★ or higher")
-                        .foregroundStyle(Color.secondaryInk)
+            if !cups.isEmpty || favoritesOnly {
+                let layout = type.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                    : AnyLayout(HStackLayout())
+                layout {
+                    if let first = cups.first {
+                        Text(first.date, format: .dateTime.month(.wide).year()).printCaption()
+                    }
+                    if !type.isAccessibilitySize { Spacer() }
+                    Button {
+                        favoritesOnly.toggle()
+                    } label: {
+                        HStack(spacing: 4) {
+                            if favoritesOnly || !type.isAccessibilitySize {
+                                Image(systemName: "checkmark").opacity(favoritesOnly ? 1 : 0)
+                            }
+                            Text("4\(Image(systemName: "star.fill")) & up")
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("4 stars and up")
+                    .accessibilityValue(favoritesOnly ? "On" : "Off")
                 }
-            } else {
-                PrintMasthead(title: "Cups") {
-                    Text("\(cups.count) \(favoritesOnly ? "shown" : "logged")").printCaption()
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, type.isAccessibilitySize ? 8 : 0)
+                .overlay(alignment: .bottom) { Rectangle().frame(height: 1) }
                 .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                 .listRowSeparator(.hidden)
-                if !cups.isEmpty || favoritesOnly {
-                    let layout = type.isAccessibilitySize
-                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-                        : AnyLayout(HStackLayout())
-                    layout {
-                        if let first = cups.first {
-                            Text(first.date, format: .dateTime.month(.wide).year()).printCaption()
-                        }
-                        if !type.isAccessibilitySize { Spacer() }
-                        Button {
-                            favoritesOnly.toggle()
-                        } label: {
-                            HStack(spacing: 4) {
-                                if favoritesOnly || !type.isAccessibilitySize {
-                                    Image(systemName: "checkmark").opacity(favoritesOnly ? 1 : 0)
-                                }
-                                Text("4\(Image(systemName: "star.fill")) & up")
-                            }
-                            .font(.subheadline.weight(.semibold))
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("4 stars and up")
-                        .accessibilityValue(favoritesOnly ? "On" : "Off")
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, type.isAccessibilitySize ? 8 : 0)
-                    .overlay(alignment: .bottom) { Rectangle().frame(height: 1) }
-                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                    .listRowSeparator(.hidden)
-                }
             }
             if cups.isEmpty {
                 ContentUnavailableView(
@@ -87,8 +65,16 @@ struct Daybook: View {
                 )
                 .listRowSeparator(.hidden)
             } else {
-                DaybookRows(cups: cups, showFirstMonth: note != nil)
+                DaybookRows(cups: cups, showFirstMonth: false)
             }
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Text("\(cups.count) \(favoritesOnly ? "shown" : "logged")")
+                    .printCaption()
+                    .foregroundStyle(Color.secondaryInk)
+            }
+            .sharedBackgroundVisibility(.hidden)
         }
     }
 }
@@ -256,7 +242,9 @@ private struct TastingRow: View {
 }
 
 #Preview {
-    @Previewable @State var path = NavigationPath()
-    TastingHistoryView(path: $path)
-        .modelContainer(SampleData.container)
+    NavigationStack {
+        TastingHistoryView()
+            .navigationDestination(for: Tasting.self) { TastingDetailView(tasting: $0) }
+    }
+    .modelContainer(SampleData.container)
 }

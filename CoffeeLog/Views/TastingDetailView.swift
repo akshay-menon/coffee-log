@@ -30,11 +30,9 @@ struct TastingDetailView: View {
                 .listRowSeparator(.hidden)
             recipeSection
                 .listRowSeparator(.hidden)
-            if tasting.coffee != nil {
-                BrewButton(title: "Brew this again") { repeatingCup = true }
-                    .listRowSeparator(.hidden)
-            }
             if let coffee = tasting.coffee {
+                cupActions
+                    .listRowSeparator(.hidden)
                 if !coffee.roasterNotes.isEmpty {
                     DisclosureGroup("Compare with roaster") {
                         ReceiptMatches(tasting: tasting)
@@ -127,6 +125,30 @@ struct TastingDetailView: View {
                 metric(brewTimeLabel, label: "Time")
                 metric(ratio, label: "Ratio")
                 metric(tasting.grindSetting.isEmpty ? "–" : tasting.grindSetting, label: "Grind")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var cupActions: some View {
+        if tasting.hasTastingNotes {
+            BrewButton(title: "Brew this again") { repeatingCup = true }
+        } else {
+            VStack(spacing: 10) {
+                BrewButton(title: "Add tasting notes") { isEditing = true }
+                Button { repeatingCup = true } label: {
+                    Label("Brew this again", systemImage: "arrow.clockwise")
+                        .font(.headline)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .strokeBorder(Color.primary, lineWidth: 1.25)
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
     }

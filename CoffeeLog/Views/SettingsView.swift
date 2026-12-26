@@ -47,9 +47,13 @@ struct SettingsView: View {
                     PrintHeading("Claude")
                 } footer: {
                     Text("""
-                        Used to write a summary and brewing guide for each coffee, about 1¢ per coffee. \
-                        Create a key at console.anthropic.com. It's stored in this iPhone's Keychain and only \
-                        sent to Anthropic when a guide is written.
+                        Claude writes guides, plans brews and coaches tastings. For your coffee profile, \
+                        Insights sends Anthropic counts of cups, coffees, origins, roasts, processes and \
+                        flavor notes grouped by preference. For Origins you enjoy, it sends \
+                        cup counts, rated cup counts and average ratings by origin. Each summary stays \
+                        on this iPhone until its numbers change.
+
+                        Create a key at console.anthropic.com. It's stored in this iPhone's Keychain.
                         """)
                 }
 

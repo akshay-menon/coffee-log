@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <rect width="64" height="64" fill="#d7b6fa"/>
+  <g fill="none" stroke="#080806">
+    <path transform="translate(31 34) scale(1.5)" stroke-width="2.4000" d="M-25 14C-34 3-20-6-18-16C-13-35 3-31 11-17C17-7 33-10 29 7C26 25 17 29 4 21C-7 14-17 27-25 14Z"/>
+    <path transform="translate(31 34) scale(1.245)" stroke-width="2.8916" d="M-25 14C-34 3-20-6-18-16C-13-35 3-31 11-17C17-7 33-10 29 7C26 25 17 29 4 21C-7 14-17 27-25 14Z"/>
+    <path transform="translate(31 34) scale(0.99)" stroke-width="3.6364" d="M-25 14C-34 3-20-6-18-16C-13-35 3-31 11-17C17-7 33-10 29 7C26 25 17 29 4 21C-7 14-17 27-25 14Z"/>
+    <path transform="translate(31 34) scale(0.735)" stroke-width="4.8980" d="M-25 14C-34 3-20-6-18-16C-13-35 3-31 11-17C17-7 33-10 29 7C26 25 17 29 4 21C-7 14-17 27-25 14Z"/>
+    <path transform="translate(31 34) scale(0.48)" stroke-width="7.5000" d="M-25 14C-34 3-20-6-18-16C-13-35 3-31 11-17C17-7 33-10 29 7C26 25 17 29 4 21C-7 14-17 27-25 14Z"/>
+    <path transform="translate(31 34) scale(0.225)" stroke-width="16.0000" d="M-25 14C-34 3-20-6-18-16C-13-35 3-31 11-17C17-7 33-10 29 7C26 25 17 29 4 21C-7 14-17 27-25 14Z"/>
+  </g>
+  <circle cx="31" cy="34" r="3.1" fill="#080806"/>
+</svg>
