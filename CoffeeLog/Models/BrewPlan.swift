@@ -19,18 +19,25 @@ nonisolated struct BrewPlan: Codable, Equatable {
     // Optional so saved plans from before the compact card still decode.
     var brief: BrewBrief? = nil
 
-    static let schema: [String: Any] = {
+    // Older plans can offer a local comparison without another API call.
+    var experiment: BrewExperiment? = nil
+    var sourceIDs: [String]? = nil
+    var sources: [BrewReference]? = nil
+
+    static func schema(for grinder: String) -> [String: Any] {
         func string(_ description: String) -> [String: Any] { ["type": "string", "description": description] }
         return [
             "type": "object",
             "additionalProperties": false,
             "required": ["doseGrams", "waterGrams", "waterTempC", "grindSetting", "brewTimeSeconds",
-                         "inverted", "summary", "technique", "reasons", "brief"],
+                         "inverted", "summary", "technique", "reasons", "brief", "sourceIDs", "experiment"],
             "properties": [
+                "experiment": BrewExperiment.schema,
+                "sourceIDs": BrewEvidence.sourceSchema,
                 "doseGrams": ["type": "number", "description": "Coffee dose in grams."],
                 "waterGrams": ["type": "number", "description": "Total water in grams."],
                 "waterTempC": ["type": "number", "description": "Water temperature in °C."],
-                "grindSetting": string("Only the setting on their grinder, e.g. '2.1'. No other words. A short plain description only if the grinder's scale is unknown."),
+                "grindSetting": BrewingGear.grindSchema(for: grinder, description: "Only the setting on their grinder, e.g. '2.1'. No other words. A short plain description only if the grinder's scale is unknown."),
                 "brewTimeSeconds": ["type": "integer", "description": "Total brew time in seconds, including the press."],
                 "inverted": ["type": "boolean", "description": "Whether to brew with the AeroPress inverted."],
                 "summary": string("One or two sentences: what you changed from their most recent cup and why, based on its rating and comments, or why to keep the recipe as it is."),
@@ -45,14 +52,77 @@ nonisolated struct BrewPlan: Codable, Equatable {
                         "required": ["setting", "choice", "why"],
                         "properties": [
                             "setting": string("The setting, e.g. 'Grind'."),
-                            "choice": string("The choice and how it moved, e.g. '1.2, one click finer than last time'."),
+                            "choice": string("The choice and how it moved, e.g. 'a little finer than last time'."),
                             "why": string("One sentence tying it to this coffee and to their earlier cups."),
                         ],
                     ],
                 ],
             ],
         ]
-    }()
+    }
+}
+
+/// A controlled variation on the recommendation. Only the chosen setting changes.
+nonisolated struct BrewExperiment: Codable, Equatable {
+    enum Change: String, CaseIterable, Codable {
+        case longer15, longer30, shorter15, shorter30, hotter1, hotter2, cooler1, cooler2
+        var seconds: Int {
+            switch self {
+            case .longer15: 15
+            case .longer30: 30
+            case .shorter15: -15
+            case .shorter30: -30
+            default: 0
+            }
+        }
+        var degrees: Double {
+            switch self {
+            case .hotter1: 1
+            case .hotter2: 2
+            case .cooler1: -1
+            case .cooler2: -2
+            default: 0
+            }
+        }
+    }
+
+    let change: Change
+    let aim: String
+
+    static var schema: [String: Any] {
+        ["type": "object", "additionalProperties": false, "required": ["change", "aim"],
+         "properties": [
+            "change": ["type": "string", "enum": Change.allCases.map(\.rawValue),
+                       "description": "One optional adjustment from the main recipe in seconds or degrees Celsius."],
+            "aim": ["type": "string", "description": "One brief sensory comparison to make, with no instructions, numbers or promises."]
+         ]]
+    }
+}
+
+extension BrewPlan {
+    /// Keep edits in the draft. The cached recommendation always remains the baseline.
+    nonisolated func alternative(lastRating: Int) -> BrewPlan? {
+        guard lastRating >= 4 else { return nil }
+        let timeTest = BrewExperiment(change: brewTimeSeconds <= 570 ? .longer30 : .shorter30,
+                                      aim: "Compare the sweetness and finish with your usual cup.")
+        let heatTest = BrewExperiment(change: waterTempC > 98 ? .cooler1 : .hotter1,
+                                      aim: "Compare the balance of brightness and sweetness.")
+        for test in [experiment, timeTest, heatTest].compactMap({ $0 }) {
+            let seconds = brewTimeSeconds + test.change.seconds
+            let degrees = waterTempC + test.change.degrees
+            guard (15...600).contains(seconds), (70...100).contains(degrees),
+                  !test.aim.isEmpty, !OdeDial.hasInvalidAdvice(test.aim) else { continue }
+            // A technique may mention a specific press time or water temperature.
+            if test.change.seconds != 0 && technique.contains(where: \.isNumber) { continue }
+            if test.change.degrees != 0 && technique.contains("°") { continue }
+            var variant = self
+            variant.waterTempC = degrees
+            variant.brewTimeSeconds = seconds
+            variant.experiment = test
+            return variant
+        }
+        return nil
+    }
 }
 
 /// Display copy only. The original tasting and full recommendation stay intact.

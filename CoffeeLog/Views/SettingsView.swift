@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var keySuffix: String?
     @State private var checkingKey = true
     @State private var saveFailed = false
+    @AppStorage(BrewResearch.preference) private var webResearch = true
     @AppStorage(BrewingGear.grinderKey) private var grinder = BrewingGear.defaultGrinder
 
     private var trimmedInput: String { keyInput.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -55,6 +56,15 @@ struct SettingsView: View {
 
                         Create a key at console.anthropic.com. It's stored in this iPhone's Keychain.
                         """)
+                }
+
+                Section {
+                    NavigationLink("AeroPress library") { BrewLibraryView() }
+                    Toggle("Research new bags online", isOn: $webResearch)
+                } header: {
+                    PrintHeading("Brew recommendations")
+                } footer: {
+                    Text("With your API key, Claude can run up to four paid searches per bag (two for roasters and two for community advice) and read one product page. Searches use the name, roaster, origin, region, producer, variety, process and roast. Search excludes photos and personal cup notes. Results stay on this iPhone and are reused until the bag details change. If search is off or unavailable, Claude can still use the library and your past cups.")
                 }
 
                 Section {

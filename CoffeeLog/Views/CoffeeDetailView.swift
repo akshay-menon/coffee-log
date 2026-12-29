@@ -77,7 +77,7 @@ struct CoffeeDetailView: View {
             CoffeeEditView(coffee: coffee)
         }
         .fullScreenCover(isPresented: $loggingCup) {
-            TastingEditView(coffee: coffee)
+            TastingEditView(coffee: coffee, guideLoader: guideLoader)
         }
         .printTheme(coffee.printStyle)
     }

@@ -49,6 +49,7 @@ struct TastingEditView: View {
     @State private var inverted: Bool
     @State private var revealRoasterNotes = false
     @State private var coachTranscript: Data?
+    @State private var guideLoader: CoffeeGuideLoader
     @State private var plan: BrewPlan?
     @State private var isPlanning = false
     @State private var planError: String?
@@ -62,7 +63,9 @@ struct TastingEditView: View {
     private static let waterRange = 50.0...500.0
     private static let ratioRange = 4.0...25.0
 
-    init(coffee: Coffee, tasting: Tasting? = nil, repeating source: Tasting? = nil) {
+    init(coffee: Coffee, tasting: Tasting? = nil, repeating source: Tasting? = nil,
+         guideLoader: CoffeeGuideLoader? = nil) {
+        _guideLoader = State(initialValue: guideLoader ?? CoffeeGuideLoader())
         self.coffee = coffee
         self.tasting = tasting
         // A repeat is a fresh log. Only its recipe comes from the original cup.
@@ -85,7 +88,7 @@ struct TastingEditView: View {
         // A new cup starts from the planned recipe if there's a current one, else the last cup,
         // else the coffee guide's suggested recipe.
         let savedPlan = shouldPlan ? coffee.currentBrewPlan : nil
-        let values: RecipeValues
+        var values: RecipeValues
         if let original = tasting ?? source {
             values = RecipeValues(original)
         } else if let savedPlan {
@@ -96,6 +99,10 @@ struct TastingEditView: View {
             values = RecipeValues(suggested)
         } else {
             values = RecipeValues()
+        }
+        // Keep old logs intact, but don't prefill an impossible setting on a new cup.
+        if tasting == nil, OdeDial.matches(BrewingGear.grinder), !OdeDial.settings.contains(values.grindSetting) {
+            values.grindSetting = ""
         }
         _plan = State(initialValue: savedPlan)
         _filledRecipe = State(initialValue: values)
@@ -142,6 +149,11 @@ struct TastingEditView: View {
         return nil
     }
 
+    private var experiment: BrewPlan? {
+        guard let lastCup else { return nil }
+        return plan?.alternative(lastRating: lastCup.rating)
+    }
+
     private var reasoningContent: RecipeReasoning? {
         if let plan {
             return RecipeReasoning(
@@ -149,7 +161,7 @@ struct TastingEditView: View {
                 aim: plan.brief?.nextBrew,
                 summary: plan.summary,
                 technique: plan.technique,
-                reasons: plan.reasons
+                reasons: plan.reasons, sources: plan.sources ?? []
             )
         }
         if lastCup == nil && tasting == nil && recipeDate == nil, let guide = coffee.guide {
@@ -158,7 +170,7 @@ struct TastingEditView: View {
                 aim: guide.brewAim,
                 summary: guide.approach,
                 technique: guide.recipe.technique,
-                reasons: guide.reasons
+                reasons: guide.reasons, sources: guide.sources ?? []
             )
         }
         return nil
@@ -232,6 +244,11 @@ struct TastingEditView: View {
                 Text("Claude needs your Anthropic API key to work out a recipe from your past cups.")
             }
             .task { await planIfNeeded() }
+            .onChange(of: coffee.guideData) {
+                guard tasting == nil, recipeDate == nil, lastCup == nil, currentRecipe == filledRecipe,
+                      let recipe = coffee.guide?.recipe else { return }
+                apply(RecipeValues(recipe))
+            }
         }
         .printTheme(coffee.printStyle)
     }
@@ -259,6 +276,12 @@ struct TastingEditView: View {
                     .padding(.top, 14)
             } else {
                 brewBagDetails
+                if tasting == nil, guideLoader.isGenerating {
+                    ProgressView("Updating your starting recipe…")
+                        .padding(.horizontal, 16)
+                } else if tasting == nil, let message = guideLoader.errorMessage {
+                    Text(message).font(.footnote).padding(.horizontal, 16)
+                }
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -274,23 +297,7 @@ struct TastingEditView: View {
                     .frame(minHeight: 44)
                 }
                 recipeSummaryGrid
-                HStack {
-                    Text("Grind").font(.body.weight(.medium))
-                    TextField("Set grind", text: $grindSetting)
-                        .accessibilityLabel("Grind setting")
-                        .multilineTextAlignment(.trailing)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .focused($editingGrind)
-                        .submitLabel(.done)
-                        .onSubmit { editingGrind = false }
-                    Image(systemName: "pencil")
-                        .foregroundStyle(.tint)
-                        .accessibilityHidden(true)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-                .onTapGesture { editingGrind = true }
+                grindControl
                 Divider()
 
                 if tasting == nil {
@@ -300,6 +307,44 @@ struct TastingEditView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
+        }
+    }
+
+    @ViewBuilder
+    private var grindControl: some View {
+        let original = tasting?.grindSetting ?? ""
+        if OdeDial.matches(BrewingGear.grinder), original.isEmpty || OdeDial.settings.contains(original) {
+            HStack {
+                Text("Grind").font(.body.weight(.medium))
+                Picker("Grind setting", selection: $grindSetting) {
+                    Text("Set grind").tag("")
+                    ForEach(OdeDial.settings, id: \.self) { position in
+                        Text(OdeDial.label(position)).tag(position)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .frame(minHeight: 44)
+        } else {
+            HStack {
+                Text("Grind").font(.body.weight(.medium))
+                TextField("Set grind", text: $grindSetting)
+                    .accessibilityLabel("Grind setting")
+                    .multilineTextAlignment(.trailing)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .focused($editingGrind)
+                    .submitLabel(.done)
+                    .onSubmit { editingGrind = false }
+                Image(systemName: "pencil")
+                    .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .onTapGesture { editingGrind = true }
         }
     }
 
@@ -390,7 +435,13 @@ struct TastingEditView: View {
             if stepsExpanded {
                 brewStep("01", "Add \(doseGrams.formatted()) g of coffee")
                 brewStep("02", "Pour \(waterGrams.formatted()) g of water at \(waterTempC.formatted()) °C")
-                brewStep("03", "Finish pressing by \(brewTimeLabel)")
+                if let technique = reasoningContent?.technique, !technique.isEmpty,
+                   suggestedRecipe == currentRecipe || experiment.map({ RecipeValues($0) }) == currentRecipe {
+                    brewStep("03", technique)
+                    brewStep("04", "Finish pressing by \(brewTimeLabel)")
+                } else {
+                    brewStep("03", "Finish pressing by \(brewTimeLabel)")
+                }
             }
         }
     }
@@ -555,6 +606,8 @@ struct TastingEditView: View {
 
     private func recipeGuidance(last: Tasting?) -> some View {
         let suggestion = suggestedRecipe
+        let alternative = experiment
+        let tryingExperiment = alternative.map { RecipeValues($0) == currentRecipe } ?? false
         let adjusted = suggestion.map { $0 != currentRecipe } ?? false
         return VStack(alignment: .leading, spacing: 8) {
             if let last {
@@ -564,7 +617,7 @@ struct TastingEditView: View {
 
             if let reasoning = reasoningContent {
                 HStack {
-                    Text(last == nil ? "Starting recipe" : "Next brew")
+                    Text(last == nil ? "Starting recipe" : (tryingExperiment ? "Recommended" : "Next brew"))
                         .printCaption()
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
@@ -593,7 +646,10 @@ struct TastingEditView: View {
                     Text(aim).font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if adjusted, let suggestion {
+                if let alternative, let suggestion, let test = alternative.experiment,
+                   !adjusted || tryingExperiment {
+                    experimentButton(alternative, test: test, suggestion: suggestion, selected: tryingExperiment)
+                } else if adjusted, let suggestion {
                     Button {
                         withAnimation { apply(suggestion) }
                     } label: {
@@ -643,6 +699,37 @@ struct TastingEditView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(coffee.printStyle.color)
+    }
+
+    private func experimentButton(_ alternative: BrewPlan, test: BrewExperiment,
+                                  suggestion: RecipeValues, selected: Bool) -> some View {
+        let variant = RecipeValues(alternative)
+        let change = test.change.seconds == 0
+            ? "\(suggestion.waterTempC.formatted()) → \(variant.waterTempC.formatted()) °C"
+            : "\(suggestion.time) → \(variant.time)"
+        return Button {
+            withAnimation(.snappy) { apply(selected ? suggestion : variant) }
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text(selected ? "Trying this change" : "Experiment").printCaption()
+                    Spacer()
+                    Text(change).monospacedDigit().bold().layoutPriority(1)
+                }
+                Text(test.aim).fixedSize(horizontal: false, vertical: true)
+                Label(selected ? "Use recommended recipe" : "Try this change",
+                      systemImage: selected ? "arrow.uturn.backward" : "arrow.right")
+                    .fontWeight(.semibold)
+                    .padding(.top, 3)
+            }
+            .font(.subheadline)
+            .multilineTextAlignment(.leading)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(selected ? 0.65 : 0.35))
+            .contentShape(Rectangle())
+        }
+        .disabled(isPlanning)
     }
 
     private func lastCupNotes(_ last: Tasting) -> some View {
@@ -776,7 +863,12 @@ struct TastingEditView: View {
 
     /// Plans the recipe when the form opens, unless there's already a plan made from the current cups.
     private func planIfNeeded() async {
-        guard tasting == nil, let last = lastCup else { return }
+        guard tasting == nil, recipeDate == nil else { return }
+        guard let last = lastCup else {
+            // Home can open a first brew without visiting the coffee's Guide page.
+            if coffee.guide == nil { await guideLoader.prepare(coffee) }
+            return
+        }
         if plan != nil { coffee.upgradeVerifiedPlanBasis() }
         guard let saved = plan else {
             await makePlan(ifUnchangedFrom: filledRecipe, automatic: true)
@@ -789,6 +881,7 @@ struct TastingEditView: View {
               !Task.isCancelled, !isPlanning, plan == saved, coffee.currentBrewPlan == saved else { return }
         var updated = saved
         updated.brief = brief
+        guard updated.validated(for: BrewingGear.grinder) != nil else { return }
         coffee.setBrewPlan(updated, verifiedBasis: coffee.brewPlanBasis)
         // Persist before the user can close the flow and quit, even without logging a cup.
         try? context.save()
@@ -921,6 +1014,7 @@ private struct RecipeReasoning {
     var summary: String
     var technique: String
     var reasons: [CoffeeGuide.Reason]
+    var sources: [BrewReference]
 
     var compactAim: String? {
         BrewBrief.concise(aim, limit: 76)
@@ -953,6 +1047,9 @@ private struct RecipeReasoningSheet: View {
                     }
                 }
 
+                if !reasoning.sources.isEmpty {
+                    Section { BrewSources(sources: reasoning.sources) }
+                }
                 if !reasoning.reasons.isEmpty {
                     Section(header: PrintHeading("Why these settings")) {
                         ForEach(reasoning.reasons, id: \.self) { reason in
@@ -991,7 +1088,7 @@ struct RecipeValues: Equatable {
 
     var ratio: Double { doseGrams > 0 ? waterGrams / doseGrams : 0 }
 
-    private var time: String { String(format: "%d:%02d", brewSeconds / 60, brewSeconds % 60) }
+    var time: String { String(format: "%d:%02d", brewSeconds / 60, brewSeconds % 60) }
     private var orientation: String { inverted ? "Inverted" : "Upright" }
 
     var description: String {

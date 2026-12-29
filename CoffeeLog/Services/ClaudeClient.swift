@@ -3,6 +3,7 @@ import Foundation
 nonisolated enum ClaudeError: LocalizedError {
     case missingKey
     case invalidKey
+    case invalidGrind
     case rateLimited
     case overloaded
     case refused
@@ -13,6 +14,7 @@ nonisolated enum ClaudeError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingKey: "Add your Anthropic API key in Settings first."
+        case .invalidGrind: "The suggested grind doesn’t match your dial. Try generating the recipe again."
         case .invalidKey: "Anthropic rejected the API key. Check it in Settings."
         case .rateLimited: "Too many requests right now. Try again in a minute."
         case .overloaded: "Claude is busy right now. Try again in a minute."
@@ -27,7 +29,8 @@ nonisolated enum ClaudeError: LocalizedError {
 /// Calls the Claude Messages API directly over HTTPS (there's no official Swift SDK).
 /// Shared by coffee guides, brew plans, guided tastings and the Insights profile.
 nonisolated struct ClaudeClient {
-    static let model = "claude-sonnet-5-5"
+    static let model = "claude-opus-5-6"
+    static let effort = "medium"
     private static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
 
     let apiKey: String
@@ -41,35 +44,46 @@ nonisolated struct ClaudeClient {
         )
     }
 
+    /// Common settings for both tool calls and structured messages, including follow-up turns.
+    static func request(system: String, messages: [[String: String]], maxTokens: Int,
+                        schema: [String: Any]? = nil) -> [String: Any] {
+        var output: [String: Any] = ["effort": effort]
+        if let schema {
+            output["format"] = ["type": "json_schema", "schema": schema]
+        }
+        return ["model": model, "max_tokens": maxTokens, "system": system,
+                "output_config": output, "messages": messages]
+    }
+
     /// Multi-turn version: `messages` alternate "user" and "assistant", starting and ending with "user".
-    /// Lower `effort` answers faster, for interactive use.
     func structuredResponse(
         system: String,
         messages: [[String: String]],
         schema: [String: Any],
-        effort: String = "medium",
         maxTokens: Int = 16000
     ) async throws -> Data {
+        let body = Self.request(system: system, messages: messages, maxTokens: maxTokens, schema: schema)
+        let data = try await send(body)
+        let message = try JSONDecoder().decode(MessageResponse.self, from: data)
+        switch message.stop_reason {
+        case "refusal": throw ClaudeError.refused
+        case "max_tokens": throw ClaudeError.truncated
+        default: break
+        }
+        guard let text = message.content.first(where: { $0.type == "text" })?.text else {
+            throw ClaudeError.server("Claude's reply was empty. Try again.")
+        }
+        return Data(text.utf8)
+    }
+
+    /// Search returns interleaved server-tool, result and cited text blocks, unlike recipe JSON.
+    func send(_ body: [String: Any]) async throws -> Data {
         var request = URLRequest(url: Self.endpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 180
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
-        // If a request is ever declined by a safety classifier, Anthropic retries it on a fallback model.
-        request.setValue("server-side-fallback-2026-07-01", forHTTPHeaderField: "anthropic-beta")
-
-        let body: [String: Any] = [
-            "model": Self.model,
-            "max_tokens": maxTokens,
-            "system": system,
-            "fallbacks": "default",
-            "output_config": [
-                "effort": effort,
-                "format": ["type": "json_schema", "schema": schema],
-            ],
-            "messages": messages,
-        ]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let data: Data
@@ -83,16 +97,7 @@ nonisolated struct ClaudeClient {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw Self.error(status: status, body: data) }
 
-        let message = try JSONDecoder().decode(MessageResponse.self, from: data)
-        switch message.stop_reason {
-        case "refusal": throw ClaudeError.refused
-        case "max_tokens": throw ClaudeError.truncated
-        default: break
-        }
-        guard let text = message.content.first(where: { $0.type == "text" })?.text else {
-            throw ClaudeError.server("Claude's reply was empty. Try again.")
-        }
-        return Data(text.utf8)
+        return data
     }
 
     private static func error(status: Int, body: Data) -> ClaudeError {

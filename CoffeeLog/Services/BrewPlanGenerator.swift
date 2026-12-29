@@ -16,7 +16,7 @@ enum BrewPlanGenerator {
                 Do not invent impressions or suggest any new changes.
                 """,
             messages: [["role": "user", "content": prompt]],
-            schema: BrewBrief.schema, effort: "low", maxTokens: 1200
+            schema: BrewBrief.schema, maxTokens: 4096
         )
         return try JSONDecoder().decode(BrewBrief.self, from: data)
     }
@@ -25,11 +25,14 @@ enum BrewPlanGenerator {
     static func generate(for coffee: Coffee, replacing previous: BrewPlan? = nil) async throws -> BrewPlan {
         guard let key = await APIKeyStore.load() else { throw ClaudeError.missingKey }
 
+        let grinder = BrewingGear.grinder
+        let client = ClaudeClient(apiKey: key)
+        let evidence = await BrewResearch.evidence(for: coffee, client: client)
+        try Task.checkCancellation()
         var prompt = """
             They're about to brew another cup of this coffee. Plan it: start from their most recent cup and \
             use everything they said about their cups to decide what to change: ratings, the notes they tasted, \
-            their description, their 1–5 scores and comments. Change one or \
-            two settings at a time, in small steps (a click or two on the grinder, 1–2 °C, 15–30 s), so \
+            their description, their 1–5 scores and comments. Change one setting at a time when possible, in small steps (a click or two on the grinder, 1–2 °C, 15–30 s), so \
             they can tell what made the difference. If the last cup was rated 5 or they were happy with \
             it, keep it and say so. If a comment asks for a change, follow it unless the cups argue against it.
 
@@ -43,13 +46,13 @@ enum BrewPlanGenerator {
             be the taster still learning rather than the recipe.
 
             """
-        prompt += CoffeeGuideGenerator.context(for: coffee, cups: 8)
-        if let recipe = coffee.guide?.recipe {
+        prompt += CoffeeGuideGenerator.context(for: coffee, cups: 8, grinder: grinder)
+        if !coffee.guideIsOutdated, let recipe = coffee.guide?.recipe {
             prompt += "\n\nThe recipe suggested when they got this coffee: \(recipe.doseGrams.formatted())g coffee, "
             prompt += "\(recipe.waterGrams.formatted())g water, \(recipe.waterTempC.formatted())°C, "
             prompt += "grind \(recipe.grind), \(recipe.brewTimeSeconds)s\(recipe.inverted ? ", inverted" : "")"
         }
-        if let previous {
+        if let previous = previous?.validated(for: grinder) {
             prompt += "\n\nYou already suggested this recipe for the next cup: \(previous.doseGrams.formatted())g coffee, "
             prompt += "\(previous.waterGrams.formatted())g water, \(previous.waterTempC.formatted())°C, "
             prompt += "grind \(previous.grindSetting), \(previous.brewTimeSeconds)s\(previous.inverted ? ", inverted" : ""). "
@@ -57,13 +60,26 @@ enum BrewPlanGenerator {
             prompt += "support; repeat the earlier recipe only if it's clearly still the best choice, and say so."
         }
 
-        let json = try await ClaudeClient(apiKey: key).structuredResponse(
+        prompt += """
+
+            Keep the main recommendation focused on their best cup. If their latest cup scored 4 or 5,
+            offer a separate experiment in the experiment field. Pick a small change in total seconds
+            (15–600) or temperature (70–100 °C) relative to the main recipe, keeping everything else
+            identical. Use comparable published measurements where useful. Make any technique compatible
+            with both variants. In the experiment aim, say which flavors to compare. Do not put the
+            experiment in the main summary or reasons. For lower or absent ratings the experiment
+            will be hidden. Include any references used for the experiment in sourceIDs.
+            """
+        prompt += evidence.prompt
+        let json = try await client.structuredResponse(
             system: CoffeeGuideGenerator.system,
             messages: [["role": "user", "content": prompt]],
-            schema: BrewPlan.schema,
-            effort: "low",
+            schema: BrewPlan.schema(for: grinder),
             maxTokens: 6000
         )
-        return try JSONDecoder().decode(BrewPlan.self, from: json)
+        let plan = try JSONDecoder().decode(BrewPlan.self, from: json)
+        guard var checked = plan.validated(for: grinder) else { throw ClaudeError.invalidGrind }
+        checked.sources = evidence.selected(plan.sourceIDs)
+        return checked
     }
 }

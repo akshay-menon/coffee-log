@@ -353,6 +353,7 @@ struct CoffeeEditView: View {
         target.roastDate = hasRoastDate ? roastDate : nil
         target.roasterNotes = NoteText.normalize(roasterNotes)
         target.photoData = photoData
+        if coffee == nil { BrewResearch.warm(target) }
         dismiss()
     }
 }

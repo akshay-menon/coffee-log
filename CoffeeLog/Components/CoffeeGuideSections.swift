@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 import UIKit
 
@@ -146,7 +147,8 @@ struct CoffeeGuideSections: View {
             }
             .padding(.vertical, 4)
 
-            LabeledContent("Grind", value: recipe.grind)
+            LabeledContent("Grind", value: OdeDial.matches(BrewingGear.grinder)
+                           ? OdeDial.label(recipe.grind) : recipe.grind)
 
             if !recipe.technique.trimmingCharacters(in: .whitespaces).isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
@@ -175,6 +177,24 @@ struct CoffeeGuideSections: View {
                         }
                     }
                     .padding(.vertical, 4)
+                }
+            }
+
+            if let sources = guide.sources, !sources.isEmpty {
+                BrewSources(sources: sources)
+            }
+            if let research = BrewResearch.cached(for: coffee) {
+                let additional = research.sources.filter { source in
+                    guide.sources?.contains(where: { $0.url == source.url }) != true
+                }
+                if !additional.isEmpty {
+                    BrewSources(sources: additional, title: "More from the web")
+                } else if research.sources.isEmpty {
+                    Text(research.retryAfter == nil
+                         ? "No matching web sources turned up for this bag."
+                         : "Web research was unavailable. New recipes can still use the AeroPress library.")
+                        .font(.footnote)
+                        .foregroundStyle(Color.secondaryInk)
                 }
             }
 
@@ -243,7 +263,11 @@ final class CoffeeGuideLoader {
         errorMessage = nil
         defer { isGenerating = false }
         do {
+            let grinder = BrewingGear.grinder
+            let bag = coffee.guideSourceDescription
             let guide = try await CoffeeGuideGenerator.generate(for: coffee)
+            guard !Task.isCancelled, !coffee.isDeleted, BrewingGear.grinder == grinder,
+                  coffee.guideSourceDescription == bag else { return }
             withAnimation { coffee.setGuide(guide) }
         } catch {
             if !Task.isCancelled { errorMessage = error.localizedDescription }

@@ -46,12 +46,16 @@ final class Tasting {
     }
 
     /// The cup's recipe and everything said about it on one line, as Claude is told it.
-    var recipeDescription: String {
+    var recipeDescription: String { recipeDescription(for: BrewingGear.grinder) }
+
+    func recipeDescription(for grinder: String) -> String {
         var parts: [String] = [date.formatted(date: .abbreviated, time: .omitted)]
         parts.append(rating > 0 ? "rated \(rating)/5" : "not rated")
         parts.append("\(doseGrams.formatted())g coffee, \(waterGrams.formatted())g water, \(waterTempC.formatted())°C")
         parts.append("\(brewSeconds)s\(inverted ? ", inverted" : "")")
-        if !grindSetting.isEmpty { parts.append("grind \(grindSetting)") }
+        if !grindSetting.isEmpty, !OdeDial.matches(grinder) || OdeDial.settings.contains(grindSetting) {
+            parts.append("grind \(grindSetting)")
+        }
         if !flavorNotes.isEmpty { parts.append("tasted: \(flavorNotes.joined(separator: ", "))") }
         if !tastingDescription.isEmpty { parts.append("described as: \(tastingDescription)") }
         let scores = [("acidity", acidity), ("sweetness", sweetness), ("body", mouthfeel), ("bitterness", bitterness)]

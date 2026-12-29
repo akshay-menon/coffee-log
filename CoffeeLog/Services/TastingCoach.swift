@@ -130,7 +130,6 @@ final class TastingCoachSession {
                 system: Self.systemPrompt(for: context),
                 messages: history,
                 schema: CoachTurn.schema,
-                effort: "low",
                 maxTokens: 4000
             )
             let turn = try JSONDecoder().decode(CoachTurn.self, from: json)

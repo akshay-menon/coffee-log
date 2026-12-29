@@ -89,7 +89,7 @@ final class InsightSummaryStore<Input: InsightSummaryInput> {
                     "summary": ["type": "string", "description": "One or two short factual sentences, 30 words total at most."],
                 ],
             ],
-            effort: "low", maxTokens: 1200
+            maxTokens: 4096
         )
         let profile = try JSONDecoder().decode(CoffeeProfile.self, from: data)
         guard !profile.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

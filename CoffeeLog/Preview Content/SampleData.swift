@@ -84,12 +84,13 @@ enum SampleData {
         adjustments: [
             .init(problem: "Sour or thin", fix: "One click finer (1.2), or 95 °C water."),
             .init(problem: "Bitter or dry", fix: "One click coarser (2.1), or press 15 s earlier."),
-        ]
+        ],
+        sources: [BrewLibrary.recipes[0], BrewLibrary.principles[2]]
     )
 
     /// A hand-written example of a next-cup plan, for the same reason.
     static let samplePlan = BrewPlan(
-        doseGrams: 15, waterGrams: 225, waterTempC: 93, grindSetting: "2", brewTimeSeconds: 135, inverted: false,
+        doseGrams: 15, waterGrams: 225, waterTempC: 93, grindSetting: "2.2", brewTimeSeconds: 135, inverted: false,
         summary: "Same coffee and temperature as last time, with a slightly tighter 1:15 ratio and 15 seconds more to bring out the jammy sweetness you liked.",
         technique: "",
         reasons: [
@@ -97,7 +98,8 @@ enum SampleData {
                   why: "Less water concentrates the blueberry and honey you noticed."),
             .init(setting: "Brew time", choice: "2:15, 15 s longer",
                   why: "A bit more steeping draws out sweetness from a dense light roast."),
-        ]
+        ],
+        sources: [BrewLibrary.recipes[4], BrewLibrary.principles[3]]
     )
 
     private static func makeCoffee(_ name: String, _ roaster: String, _ origin: String, _ process: ProcessMethod, _ notes: [String]) -> Coffee {

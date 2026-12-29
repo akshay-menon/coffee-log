@@ -21,7 +21,8 @@ final class Coffee {
     var printNumber: Int?
     @Attribute(.externalStorage) var photoData: Data?
 
-    /// Claude-written guide (JSON-encoded `CoffeeGuide`), and the bag details it was written from.
+    /// Cited observations from the bag-only search, independent of recipe and tasting changes.
+    var researchData: Data?
     var guideData: Data?
     var guideGeneratedAt: Date?
     var guideSource: String = ""
@@ -82,6 +83,7 @@ final class Coffee {
     var guide: CoffeeGuide? {
         guard let guideData else { return nil }
         return try? JSONDecoder().decode(CoffeeGuide.self, from: guideData)
+            .validated(for: BrewingGear.grinder, cached: true)
     }
 
     func setGuide(_ guide: CoffeeGuide) {
@@ -104,6 +106,7 @@ final class Coffee {
             guard brewPlanBasis == legacy else { return nil }
         }
         return try? JSONDecoder().decode(BrewPlan.self, from: brewPlanData)
+            .validated(for: BrewingGear.grinder)
     }
 
     func upgradeVerifiedPlanBasis() {

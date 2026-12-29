@@ -44,15 +44,19 @@ nonisolated struct CoffeeGuide: Codable, Equatable {
     /// Compact rationale for the first brew. Older guides only have the full approach.
     var brewAim: String? = nil
 
-    /// JSON schema for structured output. Every object needs `additionalProperties: false`.
-    static let schema: [String: Any] = {
+    /// Optional so recipes saved before the library was added still decode.
+    var sourceIDs: [String]? = nil
+    var sources: [BrewReference]? = nil
+
+    static func schema(for grinder: String) -> [String: Any] {
         func string(_ description: String) -> [String: Any] { ["type": "string", "description": description] }
         return [
             "type": "object",
             "additionalProperties": false,
             "required": ["overview", "origin", "process", "variety", "altitude", "whatToExpect",
-                         "recipe", "approach", "reasons", "adjustments", "brewAim"],
+                         "recipe", "approach", "reasons", "adjustments", "brewAim", "sourceIDs"],
             "properties": [
+                "sourceIDs": BrewEvidence.sourceSchema,
                 "overview": string("Two or three sentences on what kind of coffee this is."),
                 "origin": string("What this country and region are known for in coffee and how that shows in the cup."),
                 "process": string("What this processing method means, in plain words, and how it affects flavor."),
@@ -67,7 +71,7 @@ nonisolated struct CoffeeGuide: Codable, Equatable {
                         "doseGrams": ["type": "number", "description": "Coffee dose in grams."],
                         "waterGrams": ["type": "number", "description": "Total water in grams."],
                         "waterTempC": ["type": "number", "description": "Water temperature in °C."],
-                        "grind": string("The setting on their grinder followed by a few words, e.g. '2.1 (two and one click), fine end'. A plain description only if the grinder's scale is unknown."),
+                        "grind": BrewingGear.grindSchema(for: grinder, description: "The setting on their grinder followed by a few words, e.g. '2.1 (two and one click), fine end'. A plain description only if the grinder's scale is unknown."),
                         "brewTimeSeconds": ["type": "integer", "description": "Total brew time in seconds, including the press."],
                         "inverted": ["type": "boolean", "description": "Whether to brew with the AeroPress inverted."],
                         "technique": string("One short sentence on any technique choice specific to this coffee (e.g. a longer bloom for a very fresh roast, a gentle press). Empty string if nothing is out of the ordinary. Never basic AeroPress instructions."),
@@ -104,5 +108,5 @@ nonisolated struct CoffeeGuide: Codable, Equatable {
                 ],
             ],
         ]
-    }()
+    }
 }

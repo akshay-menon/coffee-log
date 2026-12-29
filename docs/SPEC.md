@@ -54,11 +54,35 @@ wheel (`FlavorWheel.swift`), grouped into categories; custom notes are allowed.
   description) or missed (0). The average is the cup's match score. One of your notes backs only one of theirs, and
   flavors you say are absent ("not smoky") don't count. Scores and note-by-note results go to Claude for the next recipe.
 - Notes are always one flavor each: "Strawberry, Pecan, Toffee" is split wherever notes come in.
+- All new Anthropic requests use Claude Opus 5.6 with medium reasoning effort. Existing cached
+  guides, plans, research and summaries retain their normal refresh rules.
 - Coffee guide (Claude): on each coffee, "About this coffee" (origin, process, variety, altitude, what
   to look for) and "How to brew it" (AeroPress recipe with the reasoning behind each setting from roast, process, density and freshness — no how-to steps — plus fixes for sour/bitter cups). Written
   once when the coffee is first opened (needs an Anthropic API key in Settings), saved on the coffee,
   regenerable; flags when the bag's details change. Grind sizes are given as settings on the grinder set in Settings (default Fellow Ode Gen 1). New cups start from the guide's recipe until the
-  first cup is logged. Claude Sonnet 5.5, about 1¢ per coffee.
+  first cup is logged. Costs depend on tokens and web searches.
+- Settings → AeroPress library contains 10 recipe references and 8 brewing principles. Guides and
+  next-cup plans draw on these references, the current bag's cups and up to three successful
+  brews of other coffees with matching roast and process. The latter contribute measurements only.
+  The Guide and “Why this recipe?” show links to references selected for that recommendation.
+- With an Anthropic key, saving a new bag starts web research by default. Settings → Research new bags
+  online switches it off. Two independent requests allow up to four paid searches using only the coffee
+  name, roaster, origin, region, producer, variety, roast and process. Look for the roaster's own
+  guidance with two searches and one product page fetch. Preserve separately cited brewing details
+  from that page. Reserve two searches for r/JamesHoffmann, r/AeroPress and specialist discussions.
+  Label roaster matches as exact or similar, and mark community reports as anecdotal.
+  Use only cited results with a matching HTTPS search result. Research is cached per bag and reused
+  until identifying details change. Search failures fall back to the local references and can be
+  retried at the next generation after 15 minutes. Previously saved guides remain until refreshed.
+  Run `bash Tests/BrewResearch/run.sh` for offline tests.
+- After a 4- or 5-star cup, Next brew offers a one-setting comparison alongside the recommendation.
+  Try this change adjusts the draft by 15–30 seconds or 1–2 °C. Switch back before saving at any
+  time. Older saved plans offer a local variation without regenerating the recipe.
+- The Fellow Ode picker and both Claude recipe schemas share 31 dial positions. For example,
+  2.2 means two clicks past 2. The app checks new and cached recommendations before use,
+  refreshes invalid recipes on demand and preserves past logs. Other grinder models retain free text.
+  [Fellow's AeroPress recipe](https://fellowproducts.com/pages/how-to-aeropress) supplies a
+  burr-specific starting point for its 20 g dose. Run `bash Tests/OdeDial/run.sh` for offline checks.
 - Today's recipe (Claude): logging a cup opens with a recipe for this cup, planned from the bag and earlier
   cups' ratings and comments (small changes, with the reasoning), and fills in the measurements. The first cup
   uses the coffee guide's recipe. Once you change the recipe, the suggestion is marked "Adjusted from the
